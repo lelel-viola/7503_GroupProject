@@ -3,7 +3,10 @@
 # Based on nav2_bringup/params/nav2_params.yaml from navigation2 jazzy, with
 # changes for our robot and field:
 #   * base_frame_id / robot_base_frame = base_link (no base_footprint)
-#   * footprint 0.32 x 0.32 m: 0.30 m chassis plus a 1 cm safety margin
+#   * footprint 0.249 x 0.214 m: the robot measures 0.229 x 0.194 m on the CAD
+#     (base_link 200 x 138 mm plus the wheels) with a 10 mm safety margin per side.
+#     The earlier 0.32 x 0.32 m square was 40 % too big and made Nav2 refuse the
+#     rack approach poses, which sit 0.16-0.23 m from a neighbouring rack.
 #   * inflation sized for the 3.02 x 2.00 m field (the default 0.7 m radius
 #     would close the 0.90 m corridor between the rack rows)
 #   * DWB instead of MPPI: fewer CPU cycles on the Pi 5 and simpler tuning
@@ -164,7 +167,7 @@ local_costmap:
       width: 2
       height: 2
       resolution: 0.05
-      footprint: "[[-0.16, -0.16], [-0.16, 0.16], [0.16, 0.16], [0.16, -0.16]]"
+      footprint: "[[-0.1245, -0.107], [-0.1245, 0.107], [0.1245, 0.107], [0.1245, -0.107]]"
       plugins: ["obstacle_layer", "inflation_layer"]
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
@@ -196,7 +199,7 @@ global_costmap:
       robot_base_frame: base_link
       resolution: 0.05
       track_unknown_space: false
-      footprint: "[[-0.16, -0.16], [-0.16, 0.16], [0.16, 0.16], [0.16, -0.16]]"
+      footprint: "[[-0.1245, -0.107], [-0.1245, 0.107], [0.1245, 0.107], [0.1245, -0.107]]"
       plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"

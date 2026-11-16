@@ -32,8 +32,14 @@ LEG_X, LEG_Y = RACK_DX / 2 - LEG / 2, RACK_DY / 2 - LEG / 2      # leg centres
 PLATE_Z, CAM_Z, CAM_FWD, PITCH = 0.2325, 0.17, 0.12, 0.10
 HFOV, QR_SIDE = 1.0, 0.05
 FX = 320.0 / math.tan(HFOV / 2)
-CHASSIS_HX, CHASSIS_HY = 0.15, 0.13
-FOOT = 0.16                                                      # Nav2 planning footprint
+# Chassis half-extents, measured on the SolidWorks model (base_link.STL is 200 x 138 mm,
+# the wheels add 14.5 mm on each side in x and 28 mm in y -> 229 x 194 mm overall).
+# The old 0.15 / 0.13 modelled a 300 x 260 mm box, i.e. 40 % too wide, and made the
+# docking lanes look narrower than they are.
+CHASSIS_HX, CHASSIS_HY = 0.1145, 0.097
+# Nav2 planning footprint = measured robot (0.229 x 0.194 m) + 10 mm padding per side,
+# i.e. the same numbers as src/robot_navigation/config/nav2_params.yaml.
+FOOT_X, FOOT_Y = 0.1245, 0.107
 START_PLATE = (2.30, 1.00)     # START post, QR faces +x
 END_PLATE = (0.10, 1.00)       # END frame on the destination wall, QR faces +x
 ROBOT_START = (2.72, 1.00, math.pi)
@@ -301,7 +307,7 @@ class World:
 
     def planning_clearance(self, x, y, yaw):
         best = 1e9
-        for px, py in self.rect_pts(x, y, yaw, FOOT, FOOT, 30):
+        for px, py in self.rect_pts(x, y, yaw, FOOT_X, FOOT_Y, 30):
             best = min(best, px, FIELD[0] - px, py, FIELD[1] - py)
             for k, r in self.racks.items():
                 if k == self.attached and self.lifted:
