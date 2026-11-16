@@ -37,6 +37,9 @@ FX = 320.0 / math.tan(HFOV / 2)
 # The old 0.15 / 0.13 modelled a 300 x 260 mm box, i.e. 40 % too wide, and made the
 # docking lanes look narrower than they are.
 CHASSIS_HX, CHASSIS_HY = 0.1145, 0.097
+# radius swept by an in-place spin: bare chassis vs carrying a 0.14 x 0.35 m rack
+SPIN_R_EMPTY = math.hypot(CHASSIS_HX, CHASSIS_HY)           # 0.150 m
+SPIN_R_LOADED = math.hypot(RACK_DY / 2, RACK_DX / 2)        # 0.189 m
 # Nav2 planning footprint = measured robot (0.229 x 0.194 m) + 10 mm padding per side,
 # i.e. the same numbers as src/robot_navigation/config/nav2_params.yaml.
 FOOT_X, FOOT_Y = 0.1245, 0.107
@@ -249,7 +252,7 @@ class Robot:
 class World:
     def __init__(self, true_racks, params, seed=0, qr_geometry=True, verbose=False,
                  chassis_hy=CHASSIS_HY, nav_fail_first=False, nav_fail_n=0,
-                 lift_dead=False, speed_scale=1.0):
+                 lift_dead=False, speed_scale=1.0, blind=None, spin_ok=True):
         self.rng = np.random.default_rng(seed)
         self.params = params
         self.verbose = verbose
@@ -266,12 +269,19 @@ class World:
         self.lifted = False
         self.fast = False
         self.qr_geometry = qr_geometry
+        # (rack, 'front'|'rear') plates that are missing/damaged: forces a rear dock
+        self.blind = set(blind or ())
+        self.spin_states = ('SPIN_REAR', 'SPIN_END')
+        self.state = 'WAIT_START'
         self.chassis_hy = chassis_hy
         self.collisions = {'wall': 0, 'rack': 0}
         self.route_cuts = 0
         self.carried_hits = set()
         self.rel_xy = (0.0, 0.0)            # Nav2 goals where no rack-free route was found
         self.turns = 0
+        self.spins = 0
+        self.spin_sweeps = set()
+        self.rear_docks = []
         self.handling = None            # rack on/under the plate right now
         self._in_col = {'wall': False, 'rack': False}
         self.pending_nav = None
@@ -565,9 +575,17 @@ class World:
         plates = [('START', START_PLATE[0] + 0.03, START_PLATE[1], 0.15, 0.0),
                   ('END', END_PLATE[0] + 0.03, END_PLATE[1], 0.15, 0.0)]
         for k, r in self.racks.items():
+            # Both faces of a rack carry the same plate (see the field photo), so a
+            # robot that cannot read the front one can go round and read the back.
             d = RACK_DX / 2 + 0.004
-            plates.append((f'RACK{k}_4X6M', r['x'] + d * math.cos(r['yaw']),
-                           r['y'] + d * math.sin(r['yaw']), PLATE_Z, r['yaw']))
+            for sgn, face in ((1.0, 'front'), (-1.0, 'rear')):
+                if (k, face) in self.blind:
+                    continue
+                nyaw = r['yaw'] if sgn > 0 else wrap(r['yaw'] + math.pi)
+                plates.append((f'RACK{k}_4X6M',
+                               r['x'] + sgn * d * math.cos(r['yaw']),
+                               r['y'] + sgn * d * math.sin(r['yaw']),
+                               PLATE_Z, nyaw))
         out = []
         for text, px, py, pz, nyaw in plates:
             dx, dy = px - cx, py - cy
@@ -605,6 +623,15 @@ class World:
                 self.last_qr_pub = {'text': text, 't': self.t}
                 self.scanned.append((round(self.t, 1), text))
                 self.on_publish('/qr_detected', types.SimpleNamespace(data=text))
+
+    @staticmethod
+    def _obb_dist(px, py, ox, oy, oyaw, hx, hy):
+        """Distance from a point to an oriented rectangle (0 when inside)."""
+        c, s_ = math.cos(oyaw), math.sin(oyaw)
+        dx, dy = px - ox, py - oy
+        lx = dx * c + dy * s_
+        ly = -dx * s_ + dy * c
+        return math.hypot(max(abs(lx) - hx, 0.0), max(abs(ly) - hy, 0.0))
 
     @staticmethod
     def _sat_rect(x1, y1, a1, hx1, hy1, x2, y2, a2, hx2, hy2):
@@ -647,6 +674,20 @@ class World:
                     self.carried_hits.add(k)
                     if self.verbose:
                         print(f'    [{self.t:6.1f}s SWEEP] rack {self.attached} touches {k}')
+        if abs(rb.w) > 1e-3 and self.state in self.spin_states:
+            # In-place spin: the swept disc must clear every other rack and the walls.
+            rad = SPIN_R_LOADED if (self.attached and self.lifted) else SPIN_R_EMPTY
+            if not (rad <= rb.x <= FIELD[0] - rad and rad <= rb.y <= FIELD[1] - rad):
+                wall = True
+            for k, o in self.racks.items():
+                if k == self.attached:
+                    continue
+                if self._obb_dist(rb.x, rb.y, o['x'], o['y'], o['yaw'],
+                                  RACK_DX / 2, RACK_DY / 2) < rad + 0.02:
+                    rack_hit = True
+                    self.spin_sweeps.add(k)
+                    if self.verbose:
+                        print(f'    [{self.t:6.1f}s SPIN SWEEP] turning into rack {k}')
         for key, hit in (('wall', wall), ('rack', rack_hit)):
             if hit and not self._in_col[key]:
                 self.collisions[key] += 1
@@ -665,17 +706,22 @@ class World:
             c, s = math.cos(rb.yaw), math.sin(rb.yaw)
             rb.x += (rb.v * c - rb.vy * s) * dt
             rb.y += (rb.v * s + rb.vy * c) * dt
-            if abs(rb.w) > 1e-3:
-                self.turns += 1               # any rotation at all is a modelling error now
+            if self.state in self.spin_states:
+                self.spins += 1               # sanctioned: 180 deg on the rear pad
+            elif abs(self.cmd[2]) > 1e-3:
+                # counting the *command* (not the lagged rate) keeps the 0.2 s decay
+                # after a legal spin from being reported as an illegal rotation
+                self.turns += 1               # anywhere else is a modelling error
             rb.yaw = wrap(rb.yaw + rb.w * dt)
         self.t += dt
         pn = self.pending_nav
         if pn is not None and pn['ok'] and self.t < pn['t_end']:
             self._follow_route(pn)             # sweep along the planned route, not a teleport
         if pn is not None and self.t >= pn['t_end']:
-            if pn['ok']:                       # arrived: assume the goal pose exactly
+            if pn['ok']:                       # arrived: position exact, heading untouched
                 rb.x, rb.y = pn['goal'][0], pn['goal'][1]
-                rb.yaw = pn['goal'][2]
+                # Nav2 would rotate to the goal yaw; here the base only turns on the rear
+                # pad (SPIN_REAR), so the heading is deliberately left alone.
             self.pending_nav = None
             if pn['ok']:
                 gx, gy, gyaw = pn['goal']
@@ -724,9 +770,9 @@ def load_node_module(path, package_dir=None):
 
 def run_game(node_module_loader, params, true_racks, seed=0, qr_geometry=True, verbose=False,
              max_time=260.0, chassis_hy=CHASSIS_HY, nav_fail_first=False, start_qr=True,
-             nav_fail_n=0, lift_dead=False, speed_scale=1.0):
+             nav_fail_n=0, lift_dead=False, speed_scale=1.0, blind=None):
     world = World(true_racks, params, seed, qr_geometry, verbose, chassis_hy, nav_fail_first,
-                  nav_fail_n, lift_dead, speed_scale)
+                  nav_fail_n, lift_dead, speed_scale, blind)
     install_stubs(world)
     module = node_module_loader()
     gm = module.GameManager()

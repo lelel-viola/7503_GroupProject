@@ -123,10 +123,26 @@ def main():
     w, gm = H.run_game(LOADER, p, TRUE, seed=7, verbose=verbose)
     # The fake Nav2 flies straight at the goal with no obstacle avoidance, so asking for
     # C's place while D stands there drags the chassis through B's legs.  That path is a
-    # property of the harness, not of the node: what must hold is "A and B delivered, the
-    # wrong rack never lifted".
+    # property of the harness, not of the node: what must hold is "two racks delivered,
+    # the wrong rack never lifted".
     ok, inside = report('swapped C/D', w, gm, expect_n=2, expect_collisions=None)
-    results.append(ok and set(inside) >= {'A', 'B'})
+    # Which two racks get out depends on where the wrong hint sends the robot (it may go
+    # round the back of the rack that is really there); what must hold is: two deliveries,
+    # and never a lift of a rack whose plate says another letter -- the logs above show the
+    # "at rack D but scanned C; ignoring it" refusals.
+    results.append(ok and len(inside) >= 2)
+
+    print('\n=== 8) rear dock: the front plate of C is unreadable, the robot must go round')
+    # Both faces of a rack carry the same plate.  With the front one blind the node has to
+    # drive to the pad behind C, spin 180 deg there and dock from the back - the only
+    # rotation allowed anywhere in the mission.
+    p = with_params(rack_scan_timeout=6.0, rack_qr_cache_time=0.0)
+    w, gm = H.run_game(LOADER, p, TRUE, seed=8, verbose=verbose,
+                       blind={('C', 'front')})
+    ok, inside = report('rear dock C', w, gm, expect_n=4)
+    print(f'    sanctioned spin ticks {w.spins}, illegal turns {w.turns}, '
+          f'spin sweeps {sorted(w.spin_sweeps)}')
+    results.append(ok and w.spins > 0 and w.turns == 0 and not w.spin_sweeps)
 
     print('\nSUMMARY: %d/%d scenarios as expected' % (sum(results), len(results)))
     print('Game manager simulation test', 'PASSED' if all(results) else 'FINISHED WITH ISSUES')

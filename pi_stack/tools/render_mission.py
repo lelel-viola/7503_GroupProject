@@ -34,6 +34,9 @@ SCENARIOS = {
     'nav-refusals': dict(seed=1, nav_fail_n=3),
     'lift-fault': dict(seed=1, lift_dead=True),
     'slow-0.7x': dict(seed=1, speed_scale=0.7),
+    # C's front plate is unreadable: the robot has to drive round the back and spin there
+    'rear-dock': dict(seed=8, blind={('C', 'front')},
+                      params=dict(rack_scan_timeout=6.0, rack_qr_cache_time=0.0)),
 }
 
 # --------------------------------------------------------------------------- layout
@@ -94,7 +97,9 @@ def rect_world(draw, x, y, w, h, **kw):
 # --------------------------------------------------------------------------- capture
 def capture(scenario):
     kwargs = dict(SCENARIOS[scenario])
+    over = kwargs.pop('params', {})
     params = H.load_params(PARAMS)
+    params.update(over)
     snaps = []
     orig = H.World.step
     period = [0.12]

@@ -61,6 +61,8 @@ except ImportError:  # dry-run on a machine without tf2
 WAIT_START = 'WAIT_START'
 DRIVE_TO_RACK = 'DRIVE_TO_RACK'
 WAIT_RACK_QR = 'WAIT_RACK_QR'
+DRIVE_TO_REAR_PAD = 'DRIVE_TO_REAR_PAD'   # go round the rack to its back face
+SPIN_REAR = 'SPIN_REAR'                   # the ONLY place the chassis turns
 DOCK_RACK = 'DOCK_RACK'
 LIFT_UP = 'LIFT_UP'
 DRIVE_TO_DEST = 'DRIVE_TO_DEST'
@@ -69,6 +71,7 @@ LIFT_DOWN = 'LIFT_DOWN'
 EXIT_SLOT = 'EXIT_SLOT'
 BACK_OUT = 'BACK_OUT'      # reversing out from under a rack after a lift fault
 WAIT_END_QR = 'WAIT_END_QR'
+SPIN_END = 'SPIN_END'
 DONE = 'DONE'
 
 RACK_LETTERS = ('A', 'B', 'C', 'D')
@@ -143,6 +146,17 @@ class GameManager(Node):
         self.declare_parameter('stop_range', 0.30)         # servo stop distance
         self.declare_parameter('lift_offset', 0.0)         # lift centre ahead of base_link
         self.declare_parameter('stage_distance', 0.35)
+        # Rear docking: both faces of a rack carry the same QR plate.  If the front
+        # face is not readable the robot slides to a pre-computed pad BEHIND the rack,
+        # spins 180 deg there (the only rotation in the mission) and docks backwards.
+        # Rear pads are generated per rack; declare them so the YAML overrides apply.
+        for _k in RACK_LETTERS:
+            self.declare_parameter(f'rack_{_k.lower()}_rear_x', 0.0)
+            self.declare_parameter(f'rack_{_k.lower()}_rear_y', 0.0)
+            self.declare_parameter(f'rack_{_k.lower()}_rear_yaw', 0.0)
+        self.declare_parameter('rear_dock_enabled', True)
+        self.declare_parameter('spin_w', 0.9)
+        self.declare_parameter('spin_tol', 0.05)
         self.declare_parameter('dock_timeout', 25.0)
         self.declare_parameter('servo_acquire_timeout', 2.5)
         self.declare_parameter('v_servo', 0.08)
@@ -200,6 +214,12 @@ class GameManager(Node):
             str(self.get_parameter('destination_points').value))
         self._use_docking = bool(self.get_parameter('use_docking').value)
         self._front_yaw = self._param('rack_front_yaw')
+        self._face_yaw = self._front_yaw     # face being docked to (flips at the back)
+        self._rear_enabled = self._param('rear_dock_enabled')
+        self._spin_w = self._param('spin_w')
+        self._spin_tol = self._param('spin_tol')
+        self._rear_tried = set()
+        self._spin_target = None
         self._plate_to_center = self._param('plate_to_center')
         self._camera_forward = self._param('camera_forward')
         self._stop_range = self._param('stop_range')
@@ -398,6 +418,8 @@ class GameManager(Node):
         self._queue = list(self._rack_order)
         self._dest_attempts = 0
         self._rack_qr_cache.clear()
+        self._rear_tried.clear()
+        self._face_yaw = self._front_yaw
         self._publish_score()
         self.get_logger().info(
             f'START scanned; {len(self._queue)} racks queued: '
@@ -422,6 +444,7 @@ class GameManager(Node):
         self._cmd(0.0, 0.0)
         self._current_rack = self._queue.pop(0)
         self._rack_attempts = 0
+        self._face_yaw = self._front_yaw
         self._dock = None
         self._delivery_counts = True
         self._qr_fast(True)          # read the plate early, at the faster decode rate
@@ -631,6 +654,8 @@ class GameManager(Node):
                 self.get_logger().info(
                     f'rack QR read on approach: {cached}')
                 self._handle_rack_qr(cached)
+        elif self._state == DRIVE_TO_REAR_PAD:
+            self._set_state(SPIN_REAR)
         elif self._state == DRIVE_TO_DEST:
             if self._use_docking:
                 self._start_dock_slot()
@@ -705,10 +730,28 @@ class GameManager(Node):
                 self._dock_finished(ok=True)
         elif self._state == WAIT_RACK_QR:
             if now >= self._deadline:
+                if (self._current_rack not in self._rear_tried
+                        and self._go_round_back()):
+                    return
                 self.get_logger().warn(
                     f'no rack QR within {self._rack_scan_timeout:.0f} s; '
                     f'skipping rack {self._current_rack}')
                 self._next_rack()
+        elif self._state == SPIN_REAR:
+            pose = self._get_pose()
+            if pose is None or self._spin_target is None:
+                return
+            err = wrap(self._spin_target - pose.yaw)
+            if abs(err) < self._spin_tol:
+                self._cmd(0.0, 0.0)
+                self.get_logger().info(
+                    f'now facing the back face (yaw {pose.yaw:+.2f}); '
+                    f'waiting for the rear QR')
+                self._wait_pose = (pose.x, pose.y)
+                self._set_state(WAIT_RACK_QR)
+                self._deadline = self._now_plus(self._rack_scan_timeout)
+            else:
+                self._cmd(0.0, math.copysign(min(self._spin_w, 2.0 * abs(err)), err))
         elif self._state in (LIFT_UP, LIFT_DOWN):
             if not self._lift_ack_ok(now):
                 return
@@ -778,6 +821,45 @@ class GameManager(Node):
         self._dock = {'kind': kind, 't0': self._secs(), 'no_pose_since': None}
         return True
 
+    def _rear_pose(self, letter):
+        """Pad behind the rack where a 180 deg spin is safe (from game_params)."""
+        if not self._rear_enabled:
+            return None
+        key = letter.lower()
+        vals = []
+        for name in ('rear_x', 'rear_y', 'rear_yaw'):
+            try:
+                vals.append(float(self.get_parameter(f'rack_{key}_{name}').value))
+            except Exception:          # noqa: BLE001 - parameter not generated
+                return None
+        if abs(vals[0]) < 1e-6 and abs(vals[1]) < 1e-6:
+            return None
+        return tuple(vals)
+
+    def _go_round_back(self):
+        """Front face unreadable: drive to the pad behind the rack, spin there."""
+        letter = self._current_rack
+        pad = self._rear_pose(letter)
+        if pad is None:
+            return False
+        self._rear_tried.add(letter)
+        self._face_yaw = wrap(self._front_yaw + math.pi)
+        self._spin_target = pad[2]
+        self.get_logger().info(
+            f'rack {letter}: no QR on the front face; going round to the back '
+            f'({pad[0]:.2f}, {pad[1]:.2f}) and spinning 180 deg')
+        self._set_state(DRIVE_TO_REAR_PAD)
+        self._drive_to(pad[0], pad[1], pad[2])
+        return True
+
+    @staticmethod
+    def _dock_target(dock):
+        """Point the chassis centre has to reach for this docking step."""
+        cx, cy = dock['centre']
+        sg = dock.get('s_goal', 0.0)
+        h = dock.get('heading', math.pi)
+        return (cx + sg * math.cos(h), cy + sg * math.sin(h))
+
     def _start_dock_rack(self):
         letter = self._current_rack
         self._hand_over()
@@ -790,6 +872,8 @@ class GameManager(Node):
             'seen': False, 'last_seen': self._secs(),
             'centre': (self._param(f'rack_{key}_cx'),
                        self._param(f'rack_{key}_cy')),
+            'heading': wrap(self._face_yaw + math.pi),
+            's_goal': -self._lift_offset,
             'source': 'nominal',
         })
         self.get_logger().info(
@@ -837,20 +921,47 @@ class GameManager(Node):
             self._delivery_done()
 
     def _on_motion_tick(self):
+        if self._state == SPIN_END:
+            # Only needed when a rear dock left the base facing +x: the END plate is behind
+            # the camera, so turn on the spot at the standoff point (nothing is carried and
+            # the point is clear) and go back to waiting for the plate.
+            pose = self._get_pose()
+            if pose is not None:
+                err = wrap(self._front_yaw + math.pi - pose.yaw)
+                if abs(err) < 0.05:
+                    self._cmd(0.0, 0.0)
+                    self._set_state(WAIT_END_QR)
+                else:
+                    self._cmd(0.0, math.copysign(min(self._spin_w, 2.0 * abs(err)), err))
+            return
         if self._state == WAIT_END_QR and self._end_use_pose:
             # Slide in front of the END plate instead of turning to look for it:
             # line up in y first (clear of the delivered racks), then close in on x.
             pose = self._get_pose()
             if pose is not None:
                 heading = wrap(self._front_yaw + math.pi)
-                dx_end, dy_end, _ = self._destination_pose()
+                # fixed destination centre, not the last drop slot: the slot-based point
+                # can sit 0.15 m from a delivered rack, and the base spins here
+                dx_end = self._param('destination_x')
+                dy_end = self._param('destination_y')
                 tx, ty = dx_end + self._end_standoff, dy_end
                 if abs(pose.y - ty) > 0.05:
                     target = (pose.x, ty)
                 else:
                     target = (tx, ty)
-                vx, vy, done = strafe_cmd(pose, target, heading, v_max=0.10)
-                self._cmd(0.0 if done else vx, 0.0, 0.0 if done else vy)
+                vx, vy, done = strafe_cmd(pose, target, pose.yaw, v_max=0.10)
+                if not done:
+                    self._cmd(vx, 0.0, vy)
+                    return
+                # Standing in front of the END plate with the camera looking the wrong way
+                # (happens after a rear dock, where the base was spun 180 deg): turn on the
+                # spot here.  Nothing is carried at this point and the standoff point is
+                # clear, so this is the second (and last) sanctioned rotation.
+                err = wrap(self._front_yaw + math.pi - pose.yaw)
+                if abs(err) > 0.25:
+                    self._set_state(SPIN_END)
+                else:
+                    self._cmd(0.0, 0.0)
                 return
         if (self._state == WAIT_END_QR and self._use_nav2
                 and self._end_spin_w != 0.0):
@@ -868,7 +979,7 @@ class GameManager(Node):
                         2 * math.pi * waited / (2 * self._sweep_period))
                     target = (self._wait_pose[0], self._wait_pose[1] + off)
                     vx, vy, done = strafe_cmd(
-                        pose, target, wrap(self._front_yaw + math.pi), v_max=0.08)
+                        pose, target, pose.yaw, v_max=0.08)
                     if not done:
                         self._cmd(vx, 0.0, vy)
             return
@@ -900,9 +1011,8 @@ class GameManager(Node):
         if dock['kind'] == 'rack':
             self._tick_dock_rack(dock, pose)
         else:
-            v, vy, done = strafe_line_cmd(
-                pose, dock['centre'], dock['heading'], dock['s_goal'],
-                v_max=dock['speed'])
+            v, vy, done = strafe_cmd(
+                pose, self._dock_target(dock), pose.yaw, v_max=dock['speed'])
             if done:
                 self._dock_finished(ok=True)
             else:
@@ -910,12 +1020,14 @@ class GameManager(Node):
 
     def _tick_dock_rack(self, dock, pose):
         prefix = f'RACK{dock["letter"]}_'
-        heading = wrap(self._front_yaw + math.pi)   # drive INTO the rack
+        heading = wrap(self._face_yaw + math.pi)   # drive INTO the rack
         now = self._secs()
 
         if dock['phase'] == 'enter':
-            v, vy, done = strafe_line_cmd(pose, dock['centre'], heading,
-                                          -self._lift_offset, v_max=self._v_line)
+            # Body-frame move to the target point: works whether the chassis faces the
+            # rack (front dock) or was spun round on the rear pad (yaw 0).
+            v, vy, done = strafe_cmd(pose, self._dock_target(dock), pose.yaw,
+                                     v_max=self._v_line)
             if done:
                 self.get_logger().info(
                     f'under rack {dock["letter"]} (centre from {dock["source"]})')
@@ -952,7 +1064,7 @@ class GameManager(Node):
                                        v_max=self._v_servo)
             if done:
                 dock['centre'] = rack_centre_from_plate(
-                    est, self._plate_to_center, self._front_yaw)
+                    est, self._plate_to_center, self._face_yaw)
                 dock['source'] = 'QR'
                 dock['phase'] = 'enter'
                 self._cmd(0.0, 0.0)

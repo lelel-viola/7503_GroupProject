@@ -55,6 +55,11 @@ CAMERA_FORWARD = 0.12    # camera x offset from base_link (robot_bringup camera_
 APPROACH_RANGE = {'A': 0.40, 'B': 0.40, 'C': 0.40, 'D': 0.40}
 APPROACH_DY = {'A': 0.0, 'B': 0.0, 'C': 0.0, 'D': 0.0}           # optional sidestep per rack
 STOP_RANGE = 0.30        # visual servo stops when the plate is this far ahead of the camera
+# Rear docking: both faces of a rack carry the same plate, so a rack whose front face is
+# unreadable can be entered from behind.  The robot has to turn 180 deg first, and it may
+# only turn on a pad where the swept disc (0.14 x 0.35 m rack on the fork) touches nothing.
+SPIN_R = 0.19            # swept radius when spinning with a rack
+REAR_PAD_BACK = 0.474    # pad distance behind the rack centre: 0.074 + 0.40 approach
 STAGE_DISTANCE = 0.35
 # Drop centres, filled in this order.  Rack footprint stays inside the zone.
 SLOTS = [(0.20, 0.52), (0.20, 1.48), (0.55, 0.52), (0.55, 1.48)]
@@ -94,13 +99,40 @@ def footprint_clearance(x, y, yaw, boxes):
     return best
 
 
+def _disc_clear(x, y, boxes, walls=True):
+    """Gap (m) from a spinning robot on (x, y) to the nearest rack box / wall."""
+    best = 1e9
+    if walls:
+        best = min(best, x, FIELD[0] - x, y, FIELD[1] - y)
+    for (x0, x1, y0, y1) in boxes:
+        dx = max(x0 - x, 0.0, x - x1)
+        dy = max(y0 - y, 0.0, y - y1)
+        best = min(best, math.hypot(dx, dy) if (dx or dy) else -1e9)
+    return best
+
+
+def rear_pad(k, centres):
+    """Pad behind rack `k` where a 180 deg spin clears everything (None if impossible)."""
+    cx, cy = centres[k]
+    others = [rack_box(*centres[j]) for j in centres if j != k]
+    for back in (REAR_PAD_BACK, REAR_PAD_BACK + 0.10, REAR_PAD_BACK + 0.20):
+        for dy in (0.0, 0.06, -0.06, 0.12, -0.12, 0.18, -0.18, 0.24, -0.24, 0.30, -0.30):
+            x, y = cx - back, cy + dy
+            if _disc_clear(x, y, others) >= SPIN_R + 0.03:
+                return (round(x, 3), round(y, 3), 0.0)   # facing +x, i.e. into the back face
+    return None
+
+
 def derive(centres):
-    out = {'approach': {}, 'slots': []}
+    out = {'approach': {}, 'slots': [], 'rear': {}}
     for k in ORDER:
         cx, cy = centres[k]
         x = cx + PLATE_TO_CENTER + CAMERA_FORWARD + APPROACH_RANGE[k]
         y = cy + APPROACH_DY[k]
         out['approach'][k] = (round(x, 3), round(y, 3), math.pi)
+        pad = rear_pad(k, centres)
+        if pad is not None:
+            out['rear'][k] = pad
     for (sx, sy) in SLOTS:
         out['slots'].append({'drop': (sx, sy, math.pi), 'stage': (round(sx + STAGE_DISTANCE, 3), sy, math.pi)})
     return out
@@ -113,6 +145,9 @@ def check(centres, d):
         done = [rack_box(*SLOTS[j]) for j in range(i)]                # already delivered
         x, y, yaw = d['approach'][k]
         rows.append((f'approach {k}', x, y, footprint_clearance(x, y, yaw, later + done)))
+        pad = d['rear'].get(k)
+        if pad is not None:
+            rows.append((f'rear pad {k}', pad[0], pad[1], _disc_clear(pad[0], pad[1], later + done) - SPIN_R))
         sl = d['slots'][i]
         others = [rack_box(*centres[j]) for j in ORDER[i + 1:]] + done
         for tag in ('stage', 'drop'):
@@ -216,6 +251,12 @@ def write_yaml(path, centres, d):
         w(f'    rack_{low}_x: {fmt(x)}')
         w(f'    rack_{low}_y: {fmt(y)}')
         w(f'    rack_{low}_yaw: {fmt(yaw)}')
+        pad = d['rear'].get(k)
+        if pad is not None:
+            w(f'    # rear dock: pad behind the rack where the 180 deg spin is clear')
+            w(f'    rack_{low}_rear_x: {fmt(pad[0])}')
+            w(f'    rack_{low}_rear_y: {fmt(pad[1])}')
+            w(f'    rack_{low}_rear_yaw: {fmt(pad[2])}')
     with open(path, 'w') as f:
         f.write('\n'.join(lines) + '\n')
 
