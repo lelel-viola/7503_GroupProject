@@ -18,6 +18,7 @@ This test pins the few numbers that must agree across files:
 Run:  python tests/test_config_contract.py
 """
 
+import math
 import os
 import re
 import sys
@@ -44,6 +45,16 @@ def number(text, key, where):
         if m:
             return float(m.group(1))
     raise AssertionError(f'{key} not found in {where}')
+
+
+def cdefine(text, name, where):
+    """`#define NAME (204.2)` / `#define NAME 204`, ignoring comments."""
+    for line in text.splitlines():
+        line = line.split('//', 1)[0]
+        m = re.match(rf'\s*#define\s+{re.escape(name)}\s+\(?\s*(-?[\d.]+)f?\s*\)?\s*$', line)
+        if m:
+            return float(m.group(1))
+    raise AssertionError(f'{name} not found in {where}')
 
 
 def main():
@@ -118,6 +129,24 @@ def main():
     check('rear docking is on and every rack has a pad',
           'rear_dock_enabled: true' in game
           and all(f'rack_{k.lower()}_rear_x' in game for k in 'ABCD'))
+
+    # --- firmware: the wheel circumference is what turns encoder pulses into metres.
+    # 150.8 mm was the Yahboom 48 mm wheel; ours measures 65 mm across (Materials.pdf
+    # and models/7503car/meshes/M_wheel.STEP), so the circle must be pi * 65 = 204.2.
+    # If the robot is ever re-wheeled, change MOTOR_WHEEL_DIA and this test follows.
+    motor_h = read(os.path.join(ROOT, '..', 'chassis_firmware', 'components', 'motor', 'motor.h'))
+    try:
+        dia = cdefine(motor_h, 'MOTOR_WHEEL_DIA', 'motor.h')
+        circ = cdefine(motor_h, 'MOTOR_WHEEL_CIRCLE', 'motor.h')
+        encoder = cdefine(motor_h, 'MOTOR_ENCODER_CIRCLE', 'motor.h')
+        expect = math.pi * dia
+        check('wheel circumference matches the measured wheel',
+              abs(circ - expect) < 2.0, f'MOTOR_WHEEL_CIRCLE {circ} vs pi*dia {expect:.1f} mm')
+        check('wheel diameter is the 65 mm mecanum', abs(dia - 65.0) < 0.5, f'{dia} mm')
+        check('encoder pulses per wheel turn is a positive integer',
+              encoder > 0 and abs(encoder - round(encoder)) < 1e-9, f'{encoder} pulses/rev')
+    except AssertionError as exc:
+        check(str(exc), False)
 
     if fails:
         print(f'\n{len(fails)} problem(s)')

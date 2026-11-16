@@ -46,6 +46,7 @@ class QrScannerNode(Node):
         self._fast_interval_ns = int(1e9 / fast_rate) if fast_rate > 0 else 0
         self._fast = False
         self._intrinsics = None      # (fx, fy, cx, cy) from CameraInfo
+        self._intr_warned = False    # only complain about a missing K once
         self._det_pub = self.create_publisher(String, '/qr_detection', 10)
         self.create_subscription(Bool, '/qr_fast_mode', self._on_fast, 10)
         self.create_subscription(CameraInfo, '/camera/camera_info',
@@ -75,8 +76,16 @@ class QrScannerNode(Node):
                 f'decode rate: {"fast" if self._fast else "normal"}')
 
     def _on_info(self, msg):
+        # An uncalibrated Pi camera publishes an all-zero K; using it would make
+        # every distance come out as 0 (or raise ZeroDivisionError downstream).
         if msg.k[0] > 1.0 and msg.k[4] > 1.0:
             self._intrinsics = (msg.k[0], msg.k[4], msg.k[2], msg.k[5])
+        elif not self._intr_warned:
+            self._intr_warned = True
+            self.get_logger().warn(
+                'camera_info has no usable intrinsics (k[0]=%.1f, k[4]=%.1f); '
+                'falling back to hfov=%.2f rad — measure the real FOV or calibrate '
+                'the camera (docs/hardware.md)' % (msg.k[0], msg.k[4], self._hfov))
 
     def _publish_geometry(self, text, corners, msg, frame):
         """Publish where the plate is, from its corners (pixel -> metres)."""

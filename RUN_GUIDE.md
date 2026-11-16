@@ -183,6 +183,7 @@ ros2 topic echo /qr_detected                 # 起点前能读到 START
 | 报 `lift_bridge never acknowledged "up"` 后倒车退出 | `lift_bridge` 没起（`ros2 node list` 应能看到）、`/lift_cmd` 话题名对不上、或 micro-ROS 断了；先 `ros2 topic echo /lift_state` 看有没有回送 |
 | 报 `lift down not acknowledged` 但不影响别的 | 桥在抬完之后挂了；这一件不计分，检查舵机线再跑 |
 | 小车丢了 WiFi 还在跑 | 固件还是旧的（没有 `cmd_vel` 超时）：重新烧录 |
+| odom 报的里程比实际短 1/4 | 固件 `MOTOR_WHEEL_CIRCLE` 还是 48 mm 轮的值：应为 204.2（65 mm 轮，见 `docs/hardware.md`） |
 
 ## 7.5 上真车之前：preflight
 

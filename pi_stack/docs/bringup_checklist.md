@@ -156,7 +156,7 @@ ros2 topic echo /lift_state                # 期望回 'up'
 | 升降行程 | 地面到托板下沿，顶起前后各一次 | `lift_bridge.py` 角度 / `mission_supervisor` 的时间 | 未知 |
 | 货架内净高 | 地面到上面板下沿 | 与机器人 180 mm 限高比 | 未知 |
 | 四个架中心 | 卷尺从场地内角量 (x, y)，每个架量两个角取中 | `python3 tools/make_game_params.py` 的 `RACK_CENTRES` | 图纸量测 ±25 mm |
-| 轮径 | 卡尺 | 已确认 65.00 mm | — |
+| 轮径 | 卡尺量外径；再推车 10 整圈量总距离 ÷10 得到**有效周长** | `chassis_firmware/components/motor/motor.h` 的 `MOTOR_WHEEL_DIA` / `MOTOR_WHEEL_CIRCLE` | 65.00 mm / 204.2 mm（已按 65 mm 改好） |
 | 轴距/轮距 | 卷尺，轮心到轮心 | `car_motion.h` 的 `ROBOT_APB` | 0.1615 m（已改） |
 
 改完必跑：

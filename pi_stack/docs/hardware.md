@@ -66,3 +66,37 @@ sudo docker run -it --rm -v /dev:/dev -v /dev/shm:/dev/shm --privileged \
 | 轮径 | 卡尺量轮子外径 | 固件 `WHEEL_RADIUS` / Arduino `WHEEL_RADIUS` |
 | 半轴距 / 半轮距 | 量四个轮心 | `ROBOT_APB = 半轴距 + 半轮距` |
 | 升降行程与中心 | 卷尺量抬起到位时托板高度 | `lift_cmd` 的 `s1_up` 角度 |
+
+## 轮子周长：固件里最容易错的一个常数（2026-11-17 已修）
+
+`components/motor/motor.h` 原来写 `MOTOR_WHEEL_CIRCLE (150.8)`，那是 Yahboom 原厂
+**48 mm** 小车的轮子。我们这台车是 **65 mm 麦轮**（`03. Group Projects Materials.pdf`
+与 `models/7503car/meshes/M_wheel.STEP` 量的 65.00 mm 外径），周长应为 **204.2 mm**。
+
+影响链：`motor.c:67` 用 `MOTOR_WHEEL_CIRCLE / MOTOR_ENCODER_CIRCLE / MOTOR_PID_PERIOD`
+把脉冲换成 m/s。周长少 26% ⇒ **odom 报的里程只有实际的 0.739 倍**，Nav2 会一路冲过目标，
+AMCL 会把粒子往错误方向拉。仿真里看不到（仿真用 `v*dt` 积分），只有真车会犯。
+
+现在的值：
+
+| 常数 | 值 | 依据 | 复核方式 |
+| --- | --- | --- | --- |
+| `MOTOR_WHEEL_DIA` | 65.0 mm | Materials.pdf + `M_wheel.STEP` | 卡尺量外径 |
+| `MOTOR_WHEEL_CIRCLE` | 204.2 mm | π × 65 | 贴胶带做记号推 10 圈，总距离 ÷ 10 |
+| `MOTOR_ENCODER_CIRCLE` | 1040 | 13 PPR × 1:20 × 4 倍频 | 手转 10 圈看计数是否 10 × 1040 |
+
+`tests/test_config_contract.py` 现在守着这三条：周长必须等于 π×直径 ±2 mm、直径必须是
+65 mm、每圈脉冲必须是正整数，改错立刻报红。
+
+## 相机内参：`/camera/camera_info` 没标定时会怎样
+
+`qr_scanner/qr_node.py` 的 `_on_info()` 只在 `k[0] > 1` 且 `k[4] > 1` 时采用 K，
+否则回退到 `hfov`（默认 1.0 rad ≈ 57°）。回退时节点会打一条 `warn`
+（只打一次），提示你"内参不可用，正在用 FOV 估算"。
+
+两条都要量：
+
+- **真实水平 FOV**：左右各放一个标志物，量能同时进画面的最大夹角。Camera Module 3
+  标准版标称 66°（1.15 rad），和默认的 57° 差 9%，在 0.6 m 处就是 9 cm 的横向误差。
+- **棋盘格标定一次**：给出真实的 `fx, fy, cx, cy`，写进 launch 的 `camera_info_url`。
+  标定之后距离误差比 FOV 估算小一个量级（仿真里 0.45 m 处 fwd 误差 0.9 cm，是理想内参）。

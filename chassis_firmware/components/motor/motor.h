@@ -10,10 +10,15 @@ extern "C" {
 
 // 电机数量
 #define MOTOR_MAX_NUM                   (4)
-// 电机转动一圈产生的脉冲数量：13*20*4
+// 电机转动一圈产生的脉冲数量：13*20*4（编码器 13 PPR、减速箱 1:20、四倍频）
+// 换电机或换减速比必须重算：手转一个轮子 10 圈，看固件计数是不是 10*1040。
 #define MOTOR_ENCODER_CIRCLE            (1040)
-// 轮子周长，单位：mm
-#define MOTOR_WHEEL_CIRCLE              (150.8)
+// 轮子周长，单位：mm —— 65 mm 麦克纳姆轮，pi * 65 = 204.2
+// 原来的 150.8 是 Yahboom 原厂 48 mm 小车的轮子，比这台车小 26%：
+// 用它换算，odom 报的里程只有实际的 0.739 倍，Nav2 会一路冲过头。
+// 复核方式：轮子贴胶带做记号，推车走 10 整圈，量总距离除以 10，写回这里。
+#define MOTOR_WHEEL_DIA                 (65.0)
+#define MOTOR_WHEEL_CIRCLE              (204.2)
 // PID算法计算周期，单位：ms
 #define MOTOR_PID_PERIOD                (10)
 // 设置电机最大速度，单位：ms/s。
