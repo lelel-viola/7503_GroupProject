@@ -155,6 +155,10 @@ class GameManager(Node):
             self.declare_parameter(f'rack_{_k.lower()}_rear_x', 0.0)
             self.declare_parameter(f'rack_{_k.lower()}_rear_y', 0.0)
             self.declare_parameter(f'rack_{_k.lower()}_rear_yaw', 0.0)
+            # Docking from the back is usually slower (back out + two spins), so
+            # it is only a fallback; a rack can be switched to "back first" here
+            # when its front approach is the long way round.
+            self.declare_parameter(f'rack_{_k.lower()}_prefer_back', False)
         self.declare_parameter('rear_dock_enabled', True)
         self.declare_parameter('spin_w', 0.9)
         self.declare_parameter('spin_tol', 0.05)
@@ -650,6 +654,11 @@ class GameManager(Node):
             pose = self._get_pose()
             self._wait_pose = None if pose is None else (pose.x, pose.y)
             self._deadline = self._now_plus(self._rack_scan_timeout)
+            key = self._current_rack.lower()
+            if (self._param(f'rack_{key}_prefer_back')
+                    and self._current_rack not in self._rear_tried
+                    and self._go_round_back()):
+                return
             self.get_logger().info(
                 f'at rack {self._current_rack}; waiting for its QR')
             cached = self._recent_rack_qr(self._current_rack)

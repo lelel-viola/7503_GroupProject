@@ -148,6 +148,7 @@ ros2 topic echo /qr_detected                 # 起点前能读到 START
 | `rack_scan_sweep_w` | 0.35 | 接近点看不到标签时左右扫视的角速度（0 关闭；现在是横移扫视） |
 | `rear_dock_enabled` | true | 正面标签读不到时，绕到货架背面、原地转 180° 扫背面标签再托举 |
 | `spin_w` | 0.9 | 原地转向的角速度（rad/s）；只在货架背面和终点前各用一次 |
+| `rack_<k>_prefer_back` | false | 让某一架直接从背面读码托举；实测在本场地更慢（FIX_NOTES §14），只作实验开关 |
 | `mission_timeout` | 180 | 比赛时长 |
 
 节奏：假世界里 4 个货架在约 26 / 52 / 78 / 107 s 送达（可见性图最短路 + 全程不转向、只在货架背面原地转 180° + 对接时停掉 Nav2），全程 110 s，余量约 70 s。真车慢的话先调高 `v_servo`、`v_line`，再考虑 DWB 的 `max_vel_x`（现在 0.25 m/s）。
