@@ -58,10 +58,13 @@ STOP_RANGE = 0.30        # visual servo stops when the plate is this far ahead o
 STAGE_DISTANCE = 0.35
 # Drop centres, filled in this order.  Rack footprint stays inside the zone.
 SLOTS = [(0.20, 0.52), (0.20, 1.48), (0.55, 0.52), (0.55, 1.48)]
-# A and D are only 0.5 m apart in x and their 0.35 m wide frames overlap in y, so A is
-# approached last: while D still stands, the 0.32 m robot square does not fit in the
-# 0.36 m gap between the two racks (it overlaps D's near corner by 35 mm).
-ORDER = ['D', 'B', 'C', 'A']
+# Visiting order.  With the footprint matching the real car every one of the 24
+# permutations delivers four racks, so the order is picked purely on time:
+# `tools/order_study.py --seeds 5` puts D-B-A-C at 149.1 s against 161.1 s for
+# D-B-C-A (the order that looked necessary while the 0.32 m box was still in use -
+# that box, not the real robot, overlapped D's near corner at A's approach pose).
+# D-C-A-B is as quick but grazes a rack leg in 3 of 5 seeds.
+ORDER = ['D', 'B', 'A', 'C']
 
 
 def rack_box(cx, cy):

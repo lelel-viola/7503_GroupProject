@@ -244,7 +244,8 @@ class Robot:
 
 class World:
     def __init__(self, true_racks, params, seed=0, qr_geometry=True, verbose=False,
-                 chassis_hy=CHASSIS_HY, nav_fail_first=False):
+                 chassis_hy=CHASSIS_HY, nav_fail_first=False, nav_fail_n=0,
+                 lift_dead=False, speed_scale=1.0):
         self.rng = np.random.default_rng(seed)
         self.params = params
         self.verbose = verbose
@@ -266,6 +267,10 @@ class World:
         self._in_col = {'wall': False, 'rack': False}
         self.pending_nav = None
         self.nav_fail_first = nav_fail_first
+        self.nav_fail_n = nav_fail_n
+        self.lift_dead = lift_dead
+        self.speed_scale = speed_scale
+        self.lift_ignored = 0
         self.last_qr_pub = {}
         self.next_qr_t = 0.0
         self.missed_grabs = 0
@@ -325,6 +330,9 @@ class World:
     # -------------------------------------------------------------- lift / rack
     def on_lift(self, word):
         rb = self.robot
+        if self.lift_dead:                     # servo unplugged / bridge not running
+            self.lift_ignored += 1
+            return
         if word == 'up' and self.attached is None:
             for k, r in self.racks.items():
                 c, s = math.cos(r['yaw']), math.sin(r['yaw'])
@@ -353,9 +361,12 @@ class World:
         if self.nav_fail_first:
             self.nav_fail_first = False
             ok = False
+        elif self.nav_fail_n > 0:              # first N goals are refused, then recovery
+            self.nav_fail_n -= 1
+            ok = False
         dist = math.hypot(x - rb.x, y - rb.y)
         rot = abs(wrap(math.atan2(y - rb.y, x - rb.x) - rb.yaw)) + abs(wrap(yaw - math.atan2(y - rb.y, x - rb.x)))
-        eta = dist / 0.22 + rot / 0.8 + 1.5
+        eta = dist / (0.22 * self.speed_scale) + rot / 0.8 + 1.5
         handle = AutoNS(accepted=True)
         res_fut = Future()
         handle.get_result_async = lambda: res_fut
@@ -497,8 +508,10 @@ def load_node_module(path, package_dir=None):
 
 
 def run_game(node_module_loader, params, true_racks, seed=0, qr_geometry=True, verbose=False,
-             max_time=260.0, chassis_hy=CHASSIS_HY, nav_fail_first=False, start_qr=True):
-    world = World(true_racks, params, seed, qr_geometry, verbose, chassis_hy, nav_fail_first)
+             max_time=260.0, chassis_hy=CHASSIS_HY, nav_fail_first=False, start_qr=True,
+             nav_fail_n=0, lift_dead=False, speed_scale=1.0):
+    world = World(true_racks, params, seed, qr_geometry, verbose, chassis_hy, nav_fail_first,
+                  nav_fail_n, lift_dead, speed_scale)
     install_stubs(world)
     module = node_module_loader()
     gm = module.GameManager()

@@ -7,7 +7,7 @@
 
 | 内容 | 状态 |
 | --- | --- |
-| 状态机按 D→B→C→A 取货（A 最后，见 FIX_NOTES §6）、钻进货架、抬起、送到槽位、放下、倒出 | ✅ 在假世界里测过 7 个场景（真代码，假 ROS/Nav2/相机） |
+| 状态机按 D→B→A→C 取货（顺序由 `tools/order_study.py` 选，见 FIX_NOTES §7）、钻进货架、抬起、送到槽位、放下、倒出 | ✅ 假世界 7 场景 + 蒙特卡洛失效注入全通过（真代码，假 ROS/Nav2/相机） |
 | 二维码解码 + 距离/偏移（`solvePnP`） | ✅ 合成图测过，0.45 m 内误差 < 1 cm（5 cm 的码，640x480） |
 | 货架坐标、左右、二维码边长、升降方向、车宽 vs 货架腿间距 | ⚠ **估计值，必须现场核对**（第 3 节） |
 | 固件改动（超时、时间同步） | ⚠ **没编译过**，请你们编译烧录（第 4 节） |
@@ -167,7 +167,21 @@ ros2 topic echo /qr_detected                 # 起点前能读到 START
 ```bash
 cd ~/7503_GroupProject-main/pi_stack
 python3 tests/test_game_manager_sim.py     # 真 game_manager 在假世界里跑 7 个场景（-v 看详细日志）
+python3 tests/test_mission_mc.py           # 名义×8 seed、降速、Nav2 拒单、无位姿、升降失效、摆位误差
+python3 tests/test_field_layout.py         # 三张坐标表与课程图纸一致
+python3 tools/order_study.py --seeds 5     # 24 种取货顺序的用时/撞架排行
 python3 tests/test_qr_geometry.py          # 二维码解码 + 位置精度
 python3 tests/test_nodes_smoke.py          # qr_node / odom_to_tf / lift_bridge 的真实回调（假 ROS）
 python3 tools/make_game_params.py --check  # 只检查布局的碰撞间隙
 ```
+
+上面这些都把 ROS 换成假的（跑得飞快，但换不进真实 QoS、`cv_bridge`、OpenCV 编译选项）。上真车前再跑一次真图测试，两步各开一个终端：
+
+```bash
+pip3 install --user "numpy==1.26.4" "opencv-contrib-python==4.10.0.84"   # 见下，别用 apt 的
+python3 -c "import cv2,numpy; print(cv2.__version__, hasattr(cv2,'QRCodeEncoder'), numpy.__version__)"  # 要 4.x True 1.26.x
+python3 -m qr_scanner.qr_node                                            # 终端 1
+python3 tools/publish_fake_qr.py --text RACKA_4X6M                       # 终端 2，应报 fwd 误差 <1 cm
+```
+
+Ubuntu 22.04 的 `apt install python3-opencv` 是 4.5.4、没有 contrib，检测器报 `Library QUIRC is not linked`，`qr_node` 会一声不响地永远解不出码；OpenCV 5.x 又会拖进 numpy 2.x 让 `cv_bridge` 崩。细节与判读方法见 `docs/ros_graph_check.md`。

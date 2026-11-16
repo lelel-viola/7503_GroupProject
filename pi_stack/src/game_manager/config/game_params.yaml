@@ -23,7 +23,7 @@ game_manager:
     rack_scan_timeout: 15.0
     end_scan_timeout: 20.0
     lift_time: 1.5
-    rack_order: "D,B,C,A"
+    rack_order: "D,B,A,C"
     require_end_qr: true
     end_qr_stops_mission: false
     strict_rack_match: true
@@ -69,13 +69,13 @@ game_manager:
     rack_b_x: 2.5290
     rack_b_y: 1.6100
     rack_b_yaw: 3.1416
-    rack_c_cx: 1.1350
-    rack_c_cy: 1.4600
-    rack_c_x: 1.7290
-    rack_c_y: 1.4600
-    rack_c_yaw: 3.1416
     rack_a_cx: 1.3340
     rack_a_cy: 0.3210
     rack_a_x: 1.9280
     rack_a_y: 0.3210
     rack_a_yaw: 3.1416
+    rack_c_cx: 1.1350
+    rack_c_cy: 1.4600
+    rack_c_x: 1.7290
+    rack_c_y: 1.4600
+    rack_c_yaw: 3.1416

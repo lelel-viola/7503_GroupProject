@@ -92,7 +92,7 @@ class GameManager(Node):
         self.declare_parameter('rack_scan_timeout', 15.0)
         self.declare_parameter('end_scan_timeout', 20.0)
         self.declare_parameter('lift_time', 1.5)
-        self.declare_parameter('rack_order', 'D,B,C,A')
+        self.declare_parameter('rack_order', 'D,B,A,C')
         self.declare_parameter('require_end_qr', True)
 
         # The END plate sits at the destination point, so the camera sees it
