@@ -4,7 +4,7 @@
 
 Brings up:
   * Camera Module 3 through camera_ros        -> /camera/image_raw
-  * QR scanner                                -> /qr_detected
+  * QR scanner                                -> /qr_detected, /qr_detection
   * MS200 lidar through oradar_lidar          -> /scan
 """
 
@@ -15,7 +15,7 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 
 
@@ -52,10 +52,17 @@ def generate_launch_description():
         DeclareLaunchArgument('camera_yaw', default_value='0.0'),
         DeclareLaunchArgument('camera_pitch', default_value='-0.10'),
 
-        # The chassis firmware publishes /odom but not TF.  Enable this on the
-        # real robot; keep it off when fake_base is running, because both
-        # nodes would broadcast odom -> base_link.
+        # The reference chassis firmware publishes nav_msgs/Odometry on /odom_raw
+        # (frames odom_frame -> base_footprint, unsynced stamps) and no TF.
+        # With publish_odom_tf:=true robot_bringup runs
+        #   * odom_to_tf : /odom_raw -> corrected /odom + TF odom -> base_link
+        #   * lift_bridge: /lift_cmd ("up"/"down") -> servo_s1 angle
+        # Enable it on the real robot; keep it off when fake_base is running,
+        # because both nodes would broadcast odom -> base_link.
         DeclareLaunchArgument('publish_odom_tf', default_value='false'),
+        DeclareLaunchArgument('odom_raw_topic', default_value='/odom_raw'),
+        DeclareLaunchArgument('qr_side', default_value='0.05',
+                              description='printed QR code side [m] - MEASURE'),
 
         Node(
             package='tf2_ros',
@@ -72,10 +79,19 @@ def generate_launch_description():
             name='odom_to_tf',
             output='screen',
             parameters=[{
-                'odom_topic': '/odom',
+                'odom_topic': LaunchConfiguration('odom_raw_topic'),
+                'output_topic': '/odom',
                 'odom_frame': 'odom',
                 'base_frame': 'base_link',
             }],
+            condition=IfCondition(publish_odom_tf),
+        ),
+
+        Node(
+            package='robot_bringup',
+            executable='lift_bridge.py',
+            name='lift_bridge',
+            output='screen',
             condition=IfCondition(publish_odom_tf),
         ),
 
@@ -85,6 +101,9 @@ def generate_launch_description():
                 'width': width,
                 'height': height,
                 'decode_rate': decode_rate,
+                'qr_side': LaunchConfiguration('qr_side'),
+                # camera_pitch is negative for "tilted up"; the QR node wants +up
+                'pitch_up': PythonExpression(['-1.0 * ', camera_pitch]),
             }.items(),
         ),
         IncludeLaunchDescription(

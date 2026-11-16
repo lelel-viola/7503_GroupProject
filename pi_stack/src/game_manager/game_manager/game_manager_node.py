@@ -8,9 +8,17 @@ navigation results from Nav2's ``navigate_to_pose`` action.  The robot never
 State flow::
 
     WAIT_START --START--> DRIVE_TO_RACK --arrived--> WAIT_RACK_QR
-        --RACKx_xxxx--> LIFT_UP --lifted--> DRIVE_TO_DEST --arrived-->
-        LIFT_DOWN --lowered--> next rack ...
+        --RACKx_xxxx--> DOCK_RACK --under the rack--> LIFT_UP --lifted-->
+        DRIVE_TO_DEST (staging pose) --arrived--> DOCK_SLOT --in the slot-->
+        LIFT_DOWN --lowered--> EXIT_SLOT --backed out--> next rack ...
         ... after the last rack --> WAIT_END_QR --END--> DONE
+
+DOCK_RACK / DOCK_SLOT / EXIT_SLOT are the "last 40 cm" the Nav2 goal tolerance
+cannot do: the robot centres on the rack's QR plate (visual servoing on the
+geometry published by qr_scanner on /qr_detection), then drives straight under
+the rack along its normal, and later straight into / out of the drop slot.  They
+talk to /cmd_vel directly and read the robot pose from TF map -> base_link.
+With ``use_docking:=false`` the old behaviour (lift at the approach pose) is kept.
 
 Run without Nav2 (dry run) to test the logic on a desk::
 
@@ -23,28 +31,42 @@ so QR events can be injected by hand::
         "{data: 'START'}"
 """
 
+import json
 import math
 
 import rclpy
 from action_msgs.msg import GoalStatus
-from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped
+from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
 from rclpy.action import ActionClient
+from rclpy.clock import ClockType
 from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from std_msgs.msg import Int32, String
+from rclpy.time import Time
+from std_msgs.msg import Bool, Int32, String
+
+from .motion import (Pose2D, line_cmd, plate_in_map, rack_centre_from_plate,
+                     servo_cmd, wrap)
 
 try:
     from nav2_msgs.action import NavigateToPose
 except ImportError:  # allows dry-run testing on machines without Nav2
     NavigateToPose = None
 
+try:
+    from tf2_ros import Buffer, TransformListener
+except ImportError:  # dry-run on a machine without tf2
+    Buffer = TransformListener = None
+
 WAIT_START = 'WAIT_START'
 DRIVE_TO_RACK = 'DRIVE_TO_RACK'
 WAIT_RACK_QR = 'WAIT_RACK_QR'
+DOCK_RACK = 'DOCK_RACK'
 LIFT_UP = 'LIFT_UP'
 DRIVE_TO_DEST = 'DRIVE_TO_DEST'
+DOCK_SLOT = 'DOCK_SLOT'
 LIFT_DOWN = 'LIFT_DOWN'
+EXIT_SLOT = 'EXIT_SLOT'
 WAIT_END_QR = 'WAIT_END_QR'
 DONE = 'DONE'
 
@@ -101,6 +123,34 @@ class GameManager(Node):
         # robot does not drive into the rack it dropped last time.
         self.declare_parameter('destination_points', '')
 
+        # ---- docking: the last 40 cm into / out of a rack or a drop slot ----
+        self.declare_parameter('use_docking', True)
+        self.declare_parameter('rack_front_yaw', 0.0)      # QR face direction
+        self.declare_parameter('plate_to_center', 0.074)   # QR plate -> rack centre
+        self.declare_parameter('camera_forward', 0.12)     # camera x on base_link
+        self.declare_parameter('stop_range', 0.30)         # servo stop distance
+        self.declare_parameter('lift_offset', 0.0)         # lift centre ahead of base_link
+        self.declare_parameter('stage_distance', 0.35)
+        self.declare_parameter('dock_timeout', 25.0)
+        self.declare_parameter('servo_acquire_timeout', 2.5)
+        self.declare_parameter('v_servo', 0.08)
+        self.declare_parameter('v_line', 0.10)
+        self.declare_parameter('v_exit', 0.12)
+        self.declare_parameter('dry_run_dock_time', 1.5)
+        # While waiting for END, turn in place to look for the plate.
+        self.declare_parameter('end_scan_spin_w', 0.5)
+        # At the approach pose the rack's plate may sit just outside the camera's
+        # field of view (Nav2 stops within 10 cm / 11 deg of the goal, the rack
+        # position is only known to a few cm): after `delay` s without the QR,
+        # sweep left / right by about +-0.5 rad until it shows up.
+        self.declare_parameter('rack_scan_sweep_w', 0.35)
+        self.declare_parameter('rack_scan_sweep_delay', 2.0)
+        self.declare_parameter('rack_scan_sweep_period', 1.5)
+        for letter in RACK_LETTERS:
+            key = letter.lower()
+            self.declare_parameter(f'rack_{key}_cx', 0.0)  # nominal centre
+            self.declare_parameter(f'rack_{key}_cy', 0.0)
+
         self._use_nav2 = bool(self.get_parameter('use_nav2').value)
         self._set_initial_pose = bool(
             self.get_parameter('set_initial_pose').value)
@@ -123,6 +173,24 @@ class GameManager(Node):
             self.get_parameter('rack_qr_cache_time').value)
         self._destination_points = self._parse_destination_points(
             str(self.get_parameter('destination_points').value))
+        self._use_docking = bool(self.get_parameter('use_docking').value)
+        self._front_yaw = self._param('rack_front_yaw')
+        self._plate_to_center = self._param('plate_to_center')
+        self._camera_forward = self._param('camera_forward')
+        self._stop_range = self._param('stop_range')
+        self._lift_offset = self._param('lift_offset')
+        self._stage_distance = self._param('stage_distance')
+        self._dock_timeout = self._param('dock_timeout')
+        self._servo_acquire_timeout = self._param('servo_acquire_timeout')
+        self._v_servo = self._param('v_servo')
+        self._v_line = self._param('v_line')
+        self._v_exit = self._param('v_exit')
+        self._dry_run_dock_time = self._param('dry_run_dock_time')
+        self._end_spin_w = self._param('end_scan_spin_w')
+        self._sweep_w = self._param('rack_scan_sweep_w')
+        self._sweep_delay = self._param('rack_scan_sweep_delay')
+        self._sweep_period = self._param('rack_scan_sweep_period')
+        self._state_t0 = 0.0
 
         order = str(self.get_parameter('rack_order').value)
         self._rack_order = [letter.strip().upper()
@@ -136,8 +204,20 @@ class GameManager(Node):
         self._initial_pose_pub = self.create_publisher(
             PoseWithCovarianceStamped, '/initialpose', 10)
 
+        self._cmd_pub = self.create_publisher(Twist, '/cmd_vel', 10)
+        self._qr_fast_pub = self.create_publisher(Bool, '/qr_fast_mode', 10)
+
         self.create_subscription(
             String, '/qr_detected', self._on_qr, 10)
+        # Geometry of every decoded QR (JSON: text, fwd, left, bearing, stamp).
+        self.create_subscription(
+            String, '/qr_detection', self._on_qr_detection, 10)
+        self._detections = {}     # text -> latest detection dict
+        self._geometry_seen = False   # has qr_scanner ever published /qr_detection?
+        self._tf_buffer = None
+        if self._use_nav2 and Buffer is not None:
+            self._tf_buffer = Buffer()
+            self._tf_listener = TransformListener(self._tf_buffer, self)
 
         self._nav_client = None
         if self._use_nav2:
@@ -160,10 +240,14 @@ class GameManager(Node):
         self._dest_attempts = 0
         self._rack_attempts = 0
         self._rack_qr_cache = {}  # letter -> (payload, clock ns)
+        self._dock = None         # active docking motion (dict) or None
+        self._delivery_counts = True
+        self._fast_ticks = 0
 
         self._set_state(WAIT_START)
         self._publish_score()
         self.create_timer(0.1, self._on_tick)
+        self.create_timer(0.05, self._on_motion_tick)
 
         mode = 'Nav2' if self._use_nav2 else 'DRY RUN (no Nav2)'
         self.get_logger().info(f'game_manager ready in {mode} mode; '
@@ -177,6 +261,24 @@ class GameManager(Node):
         self._mailbox.append(msg.data.strip())
         if len(self._mailbox) > 20:
             del self._mailbox[:-20]
+
+    def _on_qr_detection(self, msg):
+        try:
+            det = json.loads(msg.data)
+        except ValueError:
+            return
+        det['rx_ns'] = self.get_clock().now().nanoseconds
+        self._geometry_seen = True
+        self._detections[det.get('text', '')] = det
+
+    def _latest_detection(self, prefix, max_age=0.5):
+        now = self.get_clock().now().nanoseconds
+        best = None
+        for text, det in self._detections.items():
+            if text.startswith(prefix) and (now - det['rx_ns']) / 1e9 <= max_age:
+                if best is None or det['rx_ns'] > best['rx_ns']:
+                    best = det
+        return best
 
     def _drain_mailbox(self):
         while self._mailbox:
@@ -240,12 +342,16 @@ class GameManager(Node):
                 f'{letter}; using the scanned one for delivery record')
             self._current_rack = letter
         self.get_logger().info(f'rack QR confirmed: {text}')
-        self._lift_up()
+        if self._use_docking:
+            self._start_dock_rack()
+        else:
+            self._lift_up()
 
     # --------------------------------------------------------------- states
 
     def _set_state(self, state):
         self._state = state
+        self._state_t0 = self.get_clock().now().nanoseconds / 1e9
         self._state_pub.publish(String(data=state))
         self.get_logger().info(f'state -> {state}')
 
@@ -276,8 +382,12 @@ class GameManager(Node):
             else:
                 self._finish('all racks delivered')
             return
+        self._cmd(0.0, 0.0)
         self._current_rack = self._queue.pop(0)
         self._rack_attempts = 0
+        self._dock = None
+        self._delivery_counts = True
+        self._qr_fast(True)          # read the plate early, at the faster decode rate
         self._set_state(DRIVE_TO_RACK)
         key = self._current_rack.lower()
         self._drive_to(
@@ -287,6 +397,8 @@ class GameManager(Node):
         )
 
     def _lift_up(self):
+        self._dock = None
+        self._qr_fast(False)
         self._set_state(LIFT_UP)
         self._lift_pub.publish(String(data='up'))
         self._deadline = self._now_plus(self._lift_time)
@@ -295,7 +407,10 @@ class GameManager(Node):
 
     def _drive_to_destination(self):
         self._set_state(DRIVE_TO_DEST)
-        self._drive_to(*self._destination_pose())
+        if self._use_docking:
+            self._drive_to(*self._staging_pose())
+        else:
+            self._drive_to(*self._destination_pose())
 
     def _lift_down(self):
         self._set_state(LIFT_DOWN)
@@ -303,12 +418,17 @@ class GameManager(Node):
         self._deadline = self._now_plus(self._lift_time)
 
     def _delivery_done(self):
-        if self._current_rack and self._current_rack not in self._delivered:
+        self._dock = None
+        if (self._delivery_counts and self._current_rack
+                and self._current_rack not in self._delivered):
             self._delivered.append(self._current_rack)
+            self.get_logger().info(
+                f'shipment delivered ({len(self._delivered)} total, '
+                f'score {len(self._delivered) * POINTS_PER_SHIPMENT})')
+        elif not self._delivery_counts:
+            self.get_logger().warn(
+                f'rack {self._current_rack} was NOT delivered; moving on')
         self._publish_score()
-        self.get_logger().info(
-            f'shipment delivered ({len(self._delivered)} total, '
-            f'score {len(self._delivered) * POINTS_PER_SHIPMENT})')
         self._current_rack = None
         self._dest_attempts = 0
         self._next_rack()
@@ -316,6 +436,9 @@ class GameManager(Node):
     def _finish(self, reason):
         if self._state == DONE:
             return
+        self._dock = None
+        self._cmd(0.0, 0.0)
+        self._qr_fast(False)
         if self._goal_handle is not None:
             self._goal_handle.cancel_goal_async()
             self._goal_handle = None
@@ -403,7 +526,10 @@ class GameManager(Node):
                     f'rack QR read on approach: {cached}')
                 self._handle_rack_qr(cached)
         elif self._state == DRIVE_TO_DEST:
-            self._lift_down()
+            if self._use_docking:
+                self._start_dock_slot()
+            else:
+                self._lift_down()
         else:
             self.get_logger().warn(f'arrival in unexpected state {self._state}')
 
@@ -430,7 +556,12 @@ class GameManager(Node):
                 self.get_logger().warn('retrying destination once')
                 self._drive_to(*self._destination_pose())
             else:
-                self._finish('cannot reach destination')
+                # Do not throw away the rest of the match: put the rack down
+                # here (it will not count) and go on with the next one.
+                self.get_logger().warn(
+                    'cannot reach the drop slot; lowering the rack here')
+                self._delivery_counts = False
+                self._lift_down()
 
     # ---------------------------------------------------------------- timer
 
@@ -446,10 +577,21 @@ class GameManager(Node):
             self._finish('mission timeout')
             return
 
+        self._fast_ticks += 1
+        if self._fast_ticks % 10 == 0 and self._state in (
+                DRIVE_TO_RACK, WAIT_RACK_QR, DOCK_RACK):
+            self._qr_fast(True)      # keep the QR scanner in fast mode (1 Hz refresh)
+
         if self._state in (DRIVE_TO_RACK, DRIVE_TO_DEST):
             if self._arrive_at is not None and now >= self._arrive_at:
                 self._arrive_at = None
                 self._on_arrival()
+        elif self._state in (DOCK_RACK, DOCK_SLOT, EXIT_SLOT):
+            # Dry run / no TF: nothing moves, the dock simply takes a moment.
+            if (self._dock is None and self._arrive_at is not None
+                    and now >= self._arrive_at):
+                self._arrive_at = None
+                self._dock_finished(ok=True)
         elif self._state == WAIT_RACK_QR:
             if now >= self._deadline:
                 self.get_logger().warn(
@@ -460,11 +602,231 @@ class GameManager(Node):
             if now >= self._deadline:
                 if self._state == LIFT_UP:
                     self._drive_to_destination()
+                elif self._use_docking and self._delivery_counts:
+                    self._start_exit_slot()
                 else:
                     self._delivery_done()
         elif self._state == WAIT_END_QR:
             if now >= self._deadline:
                 self._finish('END QR not seen in time')
+
+
+    # -------------------------------------------------------------- docking
+
+    def _cmd(self, v, w):
+        msg = Twist()
+        msg.linear.x = float(v)
+        msg.angular.z = float(w)
+        self._cmd_pub.publish(msg)
+
+    def _qr_fast(self, on):
+        self._qr_fast_pub.publish(Bool(data=bool(on)))
+
+    def _get_pose(self, stamp=None):
+        """Robot pose in the map frame (None until TF is available)."""
+        if self._tf_buffer is None:
+            return None
+        try:
+            if stamp is None:
+                when = Time()
+            else:
+                when = Time(seconds=int(stamp[0]), nanoseconds=int(stamp[1]),
+                            clock_type=ClockType.ROS_TIME)
+            tf = self._tf_buffer.lookup_transform('map', 'base_link', when)
+        except Exception:  # noqa: BLE001 - extrapolation etc.
+            if stamp is not None:
+                return self._get_pose(None)
+            return None
+        q = tf.transform.rotation
+        yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y),
+                         1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+        return Pose2D(tf.transform.translation.x, tf.transform.translation.y,
+                      yaw)
+
+    def _secs(self):
+        return self.get_clock().now().nanoseconds / 1e9
+
+    def _begin_dock(self, kind):
+        self._deadline = self._now_plus(self._dock_timeout)
+        self._arrive_at = None
+        if not self._use_nav2 or self._tf_buffer is None:
+            self._dock = None
+            self._arrive_at = self._now_plus(self._dry_run_dock_time)
+            return False
+        self._dock = {'kind': kind, 't0': self._secs(), 'no_pose_since': None}
+        return True
+
+    def _start_dock_rack(self):
+        letter = self._current_rack
+        self._set_state(DOCK_RACK)
+        if not self._begin_dock('rack'):
+            return
+        key = letter.lower()
+        self._dock.update({
+            'phase': 'servo', 'letter': letter, 'plates': [], 'last_det_ns': 0,
+            'seen': False, 'last_seen': self._secs(),
+            'centre': (self._param(f'rack_{key}_cx'),
+                       self._param(f'rack_{key}_cy')),
+            'source': 'nominal',
+        })
+        self.get_logger().info(
+            f'docking with rack {letter}: centring on its QR plate')
+
+    def _start_dock_slot(self):
+        x, y, yaw = self._destination_pose()
+        self._set_state(DOCK_SLOT)
+        if not self._begin_dock('slot'):
+            return
+        # hook centre (lift_offset ahead of base_link) must end on the slot centre
+        self._dock.update({'centre': (x, y), 'heading': yaw,
+                           's_goal': -self._lift_offset, 'speed': self._v_line})
+        self.get_logger().info(f'driving into the slot at ({x:.2f}, {y:.2f})')
+
+    def _start_exit_slot(self):
+        x, y, yaw = self._destination_pose()
+        self._set_state(EXIT_SLOT)
+        if not self._begin_dock('exit'):
+            return
+        self._dock.update({'centre': (x, y), 'heading': yaw,
+                           's_goal': -self._stage_distance,
+                           'speed': self._v_exit})
+
+    def _dock_finished(self, ok):
+        """A docking motion ended (or timed out): move the mission on."""
+        self._cmd(0.0, 0.0)
+        state = self._state
+        self._dock = None
+        if state == DOCK_RACK:
+            if ok:
+                self._lift_up()
+            else:
+                self._qr_fast(False)
+                self.get_logger().warn(
+                    f'docking with rack {self._current_rack} failed; skipping it')
+                self._next_rack()
+        elif state == DOCK_SLOT:
+            if not ok:
+                self.get_logger().warn('slot docking timed out; lowering here')
+            self._lift_down()
+        elif state == EXIT_SLOT:
+            if not ok:
+                self.get_logger().warn('backing out of the slot timed out')
+            self._delivery_done()
+
+    def _on_motion_tick(self):
+        if (self._state == WAIT_END_QR and self._use_nav2
+                and self._end_spin_w != 0.0):
+            self._cmd(0.0, self._end_spin_w)     # sweep the camera over the field
+            return
+        if (self._state == WAIT_RACK_QR and self._use_nav2 and self._use_docking
+                and self._sweep_w != 0.0):
+            waited = self._secs() - self._state_t0 - self._sweep_delay
+            if waited > 0.0:
+                # left, right, right, left: visits +0.5, 0, -0.5, 0 rad
+                phase = int(waited / self._sweep_period) % 4
+                self._cmd(0.0, self._sweep_w * (1.0, -1.0, -1.0, 1.0)[phase])
+            return
+        dock = self._dock
+        if dock is None or self._state not in (DOCK_RACK, DOCK_SLOT, EXIT_SLOT):
+            return
+        if self.get_clock().now() >= self._deadline:
+            self._dock_finished(ok=False)
+            return
+        pose = self._get_pose()
+        if pose is None:
+            self._cmd(0.0, 0.0)
+            if dock['no_pose_since'] is None:
+                dock['no_pose_since'] = self._secs()
+            elif self._secs() - dock['no_pose_since'] > 2.0:
+                self.get_logger().error('no map -> base_link TF; docking aborted')
+                self._dock_finished(ok=False)
+            return
+        dock['no_pose_since'] = None
+
+        if dock['kind'] == 'rack':
+            self._tick_dock_rack(dock, pose)
+        else:
+            v, w, done = line_cmd(
+                pose, dock['centre'], dock['heading'], dock['s_goal'],
+                v_max=dock['speed'])
+            if done:
+                self._dock_finished(ok=True)
+            else:
+                self._cmd(v, w)
+
+    def _tick_dock_rack(self, dock, pose):
+        prefix = f'RACK{dock["letter"]}_'
+        heading = wrap(self._front_yaw + math.pi)   # drive INTO the rack
+        now = self._secs()
+
+        if dock['phase'] == 'enter':
+            v, w, done = line_cmd(pose, dock['centre'], heading,
+                                  -self._lift_offset, v_max=self._v_line)
+            if done:
+                self.get_logger().info(
+                    f'under rack {dock["letter"]} (centre from {dock["source"]})')
+                self._dock_finished(ok=True)
+            else:
+                self._cmd(v, w)
+            return
+
+        # ---- servo phase: keep the QR plate centred until it is stop_range ahead
+        det = self._latest_detection(prefix)
+        if det is not None and det['rx_ns'] != dock['last_det_ns']:
+            dock['last_det_ns'] = det['rx_ns']
+            dock['seen'] = True
+            dock['last_seen'] = now
+            det_pose = self._get_pose((det.get('sec', 0), det.get('nanosec', 0))) or pose
+            if det['fwd'] < 0.8:
+                dock['plates'].append(plate_in_map(
+                    det_pose, self._camera_forward, det['fwd'], det['left']))
+                del dock['plates'][:-8]
+
+        plates = dock['plates']
+        if len(plates) >= 3:
+            # Control on the median plate position seen from the CURRENT pose:
+            # no latency, and it keeps working when the plate leaves the image.
+            xs = sorted(p[0] for p in plates)
+            ys = sorted(p[1] for p in plates)
+            est = (xs[len(xs) // 2], ys[len(ys) // 2])
+            cam_x = pose.x + self._camera_forward * math.cos(pose.yaw)
+            cam_y = pose.y + self._camera_forward * math.sin(pose.yaw)
+            dx, dy = est[0] - cam_x, est[1] - cam_y
+            fwd = dx * math.cos(pose.yaw) + dy * math.sin(pose.yaw)
+            left = -dx * math.sin(pose.yaw) + dy * math.cos(pose.yaw)
+            v, w, done = servo_cmd(math.atan2(left, fwd), fwd,
+                                   self._stop_range, v_max=self._v_servo)
+            if done:
+                dock['centre'] = rack_centre_from_plate(
+                    est, self._plate_to_center, self._front_yaw)
+                dock['source'] = 'QR'
+                dock['phase'] = 'enter'
+                self._cmd(0.0, 0.0)
+                self.get_logger().info(
+                    f'plate centred; rack centre ({dock["centre"][0]:.3f}, '
+                    f'{dock["centre"][1]:.3f}) from the QR')
+            else:
+                self._cmd(v, w)
+            return
+
+        # not enough QR geometry yet
+        self._cmd(0.0, 0.0)
+        waited = now - (dock['last_seen'] if dock['seen'] else dock['t0'])
+        if waited > self._servo_acquire_timeout:
+            if self._geometry_seen:
+                # The scanner works, but THIS rack's plate is not in view: the robot
+                # is probably not at that rack (stale QR cache, wrong coordinates).
+                # Driving blindly under whatever stands there would be worse than
+                # skipping the rack.
+                self.get_logger().warn(
+                    f'rack {dock["letter"]}: its QR plate is not in view although '
+                    f'the scanner works; giving up on this rack')
+                self._dock_finished(ok=False)
+                return
+            self.get_logger().warn(
+                'no QR geometry on /qr_detection; docking on the nominal rack centre')
+            dock['phase'] = 'enter'
+            dock['source'] = 'nominal'
 
     # -------------------------------------------------------------- helpers
 
@@ -485,6 +847,12 @@ class GameManager(Node):
         return (self._param('destination_x'),
                 self._param('destination_y'),
                 self._param('destination_yaw'))
+
+    def _staging_pose(self):
+        """Pose `stage_distance` m behind the drop pose (in front of the slot)."""
+        x, y, yaw = self._destination_pose()
+        return (x - self._stage_distance * math.cos(yaw),
+                y - self._stage_distance * math.sin(yaw), yaw)
 
     def _recent_rack_qr(self, letter):
         entry = self._rack_qr_cache.get(letter)

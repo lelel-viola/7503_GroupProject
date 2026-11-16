@@ -6,7 +6,12 @@
 #   start_match.sh --map ~/field_map.yaml
 #                                   field: sensors + Nav2 on a Cartographer map
 #   start_match.sh --odom-tf        field with the chassis: start bringup with
-#                                   publish_odom_tf:=true (/odom -> TF)
+#                                   publish_odom_tf:=true (/odom_raw -> /odom + TF,
+#                                   and /lift_cmd -> servo_s1)
+#   start_match.sh --qr-side 0.05   printed QR code side in metres (MEASURE it:
+#                                   the distance to the rack scales with it)
+#   start_match.sh --no-docking     old behaviour: lift at the approach pose, no
+#                                   docking motion (use for a first Nav2-only test)
 #   start_match.sh --desk --supervisor
 #                                   hands-free desk rehearsal: also injects
 #                                   START / RACKx / END
@@ -27,6 +32,8 @@ DESK=0
 SENSORS=1
 SUPERVISOR=0
 ODOM_TF=0
+DOCKING=1
+QR_SIDE=""
 FOXGLOVE=0
 RVIS=0
 MAP=""
@@ -41,6 +48,11 @@ while [ $# -gt 0 ]; do
         --no-sensors) SENSORS=0 ;;
         --supervisor) SUPERVISOR=1 ;;
         --odom-tf) ODOM_TF=1 ;;
+        --no-docking) DOCKING=0 ;;
+        --qr-side)
+            QR_SIDE="${2:?--qr-side needs a length in metres}"
+            shift
+            ;;
         --foxglove) FOXGLOVE=1 ;;
         --rviz) RVIS=1 ;;
         --map)
@@ -159,11 +171,14 @@ if [ "$SENSORS" -eq 1 ]; then
             echo "warning: the running bringup did not get publish_odom_tf:=true" >&2
         fi
     else
+        BRINGUP_ARGS=()
         if [ "$ODOM_TF" -eq 1 ]; then
-            start_bg bringup ros2 launch robot_bringup robot_bringup.launch.py publish_odom_tf:=true
-        else
-            start_bg bringup ros2 launch robot_bringup robot_bringup.launch.py
+            BRINGUP_ARGS+=(publish_odom_tf:=true)
         fi
+        if [ -n "$QR_SIDE" ]; then
+            BRINGUP_ARGS+=(qr_side:="$QR_SIDE")
+        fi
+        start_bg bringup ros2 launch robot_bringup robot_bringup.launch.py "${BRINGUP_ARGS[@]}"
     fi
 fi
 
@@ -182,7 +197,8 @@ if [ "$RVIS" -eq 1 ]; then
 fi
 start_bg nav2 "${NAV_ARGS[@]}"
 
-start_bg game_manager ros2 launch game_manager game_manager.launch.py
+GM_ARGS=(use_docking:=$([ "$DOCKING" -eq 1 ] && echo true || echo false))
+start_bg game_manager ros2 launch game_manager game_manager.launch.py "${GM_ARGS[@]}"
 
 if [ "$FOXGLOVE" -eq 1 ]; then
     start_bg foxglove /opt/ros/jazzy/lib/foxglove_bridge/foxglove_bridge
@@ -205,6 +221,7 @@ echo "stack is up.  watch:"
 echo "  ros2 topic echo /game_state"
 echo "  ros2 topic echo /game_score"
 echo "  ros2 topic echo /qr_detected"
+echo "  ros2 topic echo /qr_detection --field data   # plate position (JSON): fwd / left / bearing"
 if [ "$FOXGLOVE" -eq 1 ]; then
     echo "  Foxglove Studio: ws://$(hostname -I | awk '{print $1}'):8765"
 fi

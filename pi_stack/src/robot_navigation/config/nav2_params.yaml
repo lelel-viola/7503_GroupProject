@@ -29,7 +29,9 @@ amcl:
     lambda_short: 0.1
     laser_likelihood_max_dist: 2.0
     laser_max_range: 12.0
-    laser_min_range: 0.10
+    # Ignore returns closer than 0.30 m: while the robot carries a rack, the rack's
+    # four legs sit 0.15-0.20 m from the lidar and would otherwise be "obstacles".
+    laser_min_range: 0.30
     laser_model_type: "likelihood_field"
     max_beams: 60
     # Smaller particle cloud than the 2000/500 default: the field is small and
@@ -177,7 +179,8 @@ local_costmap:
           raytrace_max_range: 4.0
           raytrace_min_range: 0.0
           obstacle_max_range: 3.0
-          obstacle_min_range: 0.10
+          # 0.30: do not mark the legs of the rack we are carrying (see AMCL note)
+          obstacle_min_range: 0.30
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         cost_scaling_factor: 3.0
@@ -208,7 +211,8 @@ global_costmap:
           raytrace_max_range: 4.0
           raytrace_min_range: 0.0
           obstacle_max_range: 3.0
-          obstacle_min_range: 0.10
+          # 0.30: do not mark the legs of the rack we are carrying (see AMCL note)
+          obstacle_min_range: 0.30
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"
         map_subscribe_transient_local: true
@@ -345,8 +349,8 @@ docking_server:
       dock_collision_threshold: 0.3
 
 # Stops the robot if an obstacle appears on its projected path.  Uses the
-# published footprint rather than a hard-coded polygon, so it follows the
-# 0.32 m square footprint in the costmap sections above.
+# explicit polygon (see FootprintApproach below) because the robot carries a rack
+# whose legs would otherwise be inside the published 0.32 m footprint.
 collision_monitor:
   ros__parameters:
     base_frame_id: "base_link"
@@ -362,7 +366,10 @@ collision_monitor:
     FootprintApproach:
       type: "polygon"
       action_type: "approach"
-      footprint_topic: "/local_costmap/published_footprint"
+      # Explicit polygon instead of the published footprint: a carried rack's legs sit
+      # at +-0.15..0.18 m (lateral), just outside this +-0.13 m polygon, so they do not
+      # count as a collision and freeze the robot.  Longitudinal margin 0.04 m.
+      points: "[[0.20, 0.13], [0.20, -0.13], [-0.20, -0.13], [-0.20, 0.13]]"
       time_before_collision: 1.2
       simulation_time_step: 0.1
       min_points: 6

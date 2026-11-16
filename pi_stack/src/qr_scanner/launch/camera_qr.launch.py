@@ -16,6 +16,9 @@ def generate_launch_description():
     width = LaunchConfiguration('width')
     height = LaunchConfiguration('height')
     decode_rate = LaunchConfiguration('decode_rate')
+    qr_side = LaunchConfiguration('qr_side')
+    pitch_up = LaunchConfiguration('pitch_up')
+    fast_rate = LaunchConfiguration('fast_rate')
 
     return LaunchDescription([
         # 640x480 at 15 fps is plenty to read a QR code 0.35 m away and
@@ -26,6 +29,13 @@ def generate_launch_description():
         DeclareLaunchArgument('height', default_value='480'),
         DeclareLaunchArgument('decode_rate', default_value='3.0',
                               description='QR decode attempts per second'),
+        DeclareLaunchArgument('fast_rate', default_value='8.0',
+                              description='decode rate while docking'),
+        # MEASURE the printed code (black/white part only) with a ruler.
+        DeclareLaunchArgument('qr_side', default_value='0.05',
+                              description='side of the printed QR code [m]'),
+        DeclareLaunchArgument('pitch_up', default_value='0.10',
+                              description='camera tilt up [rad]'),
 
         # camera_ros names the node "camera" so the raw topic ends up as
         # /camera/image_raw, which qr_node subscribes to by default.
@@ -45,7 +55,8 @@ def generate_launch_description():
             package='qr_scanner',
             executable='qr_node',
             name='qr_scanner',
-            arguments=['--rate', decode_rate],
+            arguments=['--rate', decode_rate, '--fast-rate', fast_rate,
+                       '--qr-side', qr_side, '--pitch-up', pitch_up],
             output='screen',
         ),
     ])
