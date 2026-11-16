@@ -84,14 +84,18 @@ def main():
               f'{len(w.racks_in_zone())} racks, {w.t:.1f}s, score {score(w)}')
 
     # ---------------------------------------------------------------- 3 nav fails
-    group('3) Nav2 refusing goals (node retries once, then drops the rack)')
+    group('3) Nav2 refusing goals (nav_retries=2 -> three attempts per leg)')
     w1 = run(seed=1, nav_fail_n=1)
     check('one refusal is absorbed', len(w1.racks_in_zone()) == 4,
           f'{len(w1.racks_in_zone())} racks, {w1.t:.1f}s')
     w2 = run(seed=1, nav_fail_n=2)
-    check('two refusals cost one rack (expected with a single retry)',
-          len(w2.racks_in_zone()) == 3,
+    check('two refusals are absorbed too (used to cost a rack)',
+          len(w2.racks_in_zone()) == 4,
           f'{len(w2.racks_in_zone())} racks, {w2.t:.1f}s, score {score(w2)}')
+    w3 = run(seed=1, nav_fail_n=3)
+    check('three refusals cost exactly one rack, the rest still runs',
+          len(w3.racks_in_zone()) == 3 and w3.state == 'DONE' and w3.t < LIMIT,
+          f'{len(w3.racks_in_zone())} racks, {w3.t:.1f}s, score {score(w3)}')
 
     # ---------------------------------------------------------------- 4 no pose
     group('4) QR text only, /qr_detection silent (blurred code, solvePnP dead)')
@@ -111,6 +115,15 @@ def main():
           f'largest rack displacement {moved * 1000:.0f} mm')
     check('run terminates instead of hanging', w.state == 'DONE' and w.t < 260.0,
           f'lift_cmd published {w.lift_ignored}x, ended at {w.t:.1f}s')
+    check('the abort is reported, not dressed up as a clean run',
+          w.done_reason == 'lift not acknowledged',
+          f'mission_result = {w.done_reason!r}')
+    check('it retried before giving up (3 up attempts + the safety down)',
+          w.lift_ignored == 4, f'{w.lift_ignored} lift_cmd messages')
+    check('it backs out and never reaches the drop zone',
+          w.robot.x > 1.5 and len(w.racks_in_zone()) == 0,
+          f'robot ended at ({w.robot.x:.2f}, {w.robot.y:.2f}); BACK_OUT ran '
+          f'before DONE (open loop in the fake world: cmd_vel moves nothing)')
 
     # ---------------------------------------------------------------- 6 placement
     group('6) racks placed off the drawing (Gaussian per axis)')

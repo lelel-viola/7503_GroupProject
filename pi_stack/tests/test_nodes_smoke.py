@@ -70,7 +70,10 @@ def test_lift_bridge():
     s1 = [m.data for m in published(w, 'servo_s1')]
     assert s1 == [90, 90, 90, 50, 50, 50], s1
     assert not published(w, 'servo_s2'), 'servo_s2 must stay untouched by default'
-    print('lift_bridge: up -> servo_s1 90, down -> 50, unknown word ignored, S2 untouched  OK')
+    acked = [m.data for m in published(w, '/lift_state')]
+    assert acked == ['up', 'down'], acked
+    print('lift_bridge: up -> servo_s1 90, down -> 50, unknown word ignored, '
+          'S2 untouched, /lift_state echoes up/down  OK')
 
 
 def test_odom_to_tf():

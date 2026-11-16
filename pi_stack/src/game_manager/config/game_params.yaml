@@ -23,6 +23,13 @@ game_manager:
     rack_scan_timeout: 15.0
     end_scan_timeout: 20.0
     lift_time: 1.5
+    # /lift_cmd is fire-and-forget; lift_bridge echoes on /lift_state.  No echo
+    # within lift_ack_timeout means the bridge/servo link is dead -> abort.
+    require_lift_ack: true       # false = bench test without lift_bridge
+    lift_ack_timeout: 1.0
+    lift_retries: 2
+    # Nav2 refusals to ride out per leg before dropping that rack.
+    nav_retries: 2
     rack_order: "D,B,A,C"
     require_end_qr: true
     end_qr_stops_mission: false

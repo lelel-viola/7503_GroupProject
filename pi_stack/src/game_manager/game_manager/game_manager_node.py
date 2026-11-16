@@ -67,6 +67,7 @@ DRIVE_TO_DEST = 'DRIVE_TO_DEST'
 DOCK_SLOT = 'DOCK_SLOT'
 LIFT_DOWN = 'LIFT_DOWN'
 EXIT_SLOT = 'EXIT_SLOT'
+BACK_OUT = 'BACK_OUT'      # reversing out from under a rack after a lift fault
 WAIT_END_QR = 'WAIT_END_QR'
 DONE = 'DONE'
 
@@ -92,6 +93,17 @@ class GameManager(Node):
         self.declare_parameter('rack_scan_timeout', 15.0)
         self.declare_parameter('end_scan_timeout', 20.0)
         self.declare_parameter('lift_time', 1.5)
+        # /lift_cmd is fire-and-forget; lift_bridge echoes the word on /lift_state.
+        # No echo within the timeout means the bridge or the servo link is dead
+        # (the servo itself is open loop, so this is the only feedback there is).
+        # Set require_lift_ack:=false for bench tests without lift_bridge.
+        self.declare_parameter('require_lift_ack', True)
+        self.declare_parameter('lift_ack_timeout', 1.0)
+        self.declare_parameter('lift_retries', 2)
+        # Nav2 goal rejections / timeouts to ride out per leg before giving up
+        # on that rack (one retry used to be enough; two more cost a few seconds
+        # each and the nominal run has ~30 s of margin).
+        self.declare_parameter('nav_retries', 2)
         self.declare_parameter('rack_order', 'D,B,A,C')
         self.declare_parameter('require_end_qr', True)
 
@@ -163,6 +175,12 @@ class GameManager(Node):
         self._end_scan_timeout = float(
             self.get_parameter('end_scan_timeout').value)
         self._lift_time = float(self.get_parameter('lift_time').value)
+        self._require_lift_ack = bool(
+            self.get_parameter('require_lift_ack').value)
+        self._lift_ack_timeout = float(
+            self.get_parameter('lift_ack_timeout').value)
+        self._lift_retries = int(self.get_parameter('lift_retries').value)
+        self._nav_retries = int(self.get_parameter('nav_retries').value)
         self._require_end_qr = bool(
             self.get_parameter('require_end_qr').value)
         self._end_qr_stops_mission = bool(
@@ -201,12 +219,20 @@ class GameManager(Node):
         self._state_pub = self.create_publisher(String, '/game_state', 10)
         self._score_pub = self.create_publisher(Int32, '/game_score', 10)
         self._lift_pub = self.create_publisher(String, '/lift_cmd', 10)
+        # lift_bridge echoes every command here; the mission result goes out too
+        # so the supervisor can print why it stopped.
+        self._result_pub = self.create_publisher(String, '/mission_result', 10)
+        self._lift_ack = None
+        self._lift_tries = 0
+        self._lift_sent_at = 0.0
         self._initial_pose_pub = self.create_publisher(
             PoseWithCovarianceStamped, '/initialpose', 10)
 
         self._cmd_pub = self.create_publisher(Twist, '/cmd_vel', 10)
         self._qr_fast_pub = self.create_publisher(Bool, '/qr_fast_mode', 10)
 
+        self.create_subscription(
+            String, '/lift_state', self._on_lift_state, 10)
         self.create_subscription(
             String, '/qr_detected', self._on_qr, 10)
         # Geometry of every decoded QR (JSON: text, fwd, left, bearing, stamp).
@@ -400,10 +426,63 @@ class GameManager(Node):
         self._dock = None
         self._qr_fast(False)
         self._set_state(LIFT_UP)
-        self._lift_pub.publish(String(data='up'))
+        self._lift_tries = 0
+        self._lift_send('up')
         self._deadline = self._now_plus(self._lift_time)
         self.get_logger().info(
             f'lift up for rack {self._current_rack}')
+
+    def _lift_send(self, word):
+        self._lift_ack = None
+        self._lift_tries += 1
+        self._lift_sent_at = self._secs()
+        self._lift_pub.publish(String(data=word))
+
+    def _on_lift_state(self, msg):
+        word = (msg.data or '').strip().lower()
+        if word:
+            self._lift_ack = word
+
+    def _lift_ack_ok(self, now):
+        """True once lift_bridge echoed the command; resend, then give up."""
+        if not self._require_lift_ack:
+            return True
+        if self._lift_ack is not None:
+            return True
+        waited = self._secs() - self._lift_sent_at
+        if waited < self._lift_ack_timeout:
+            return False
+        if self._lift_tries <= self._lift_retries:
+            self.get_logger().warn(
+                f'no lift acknowledgement after {waited:.1f} s; resending '
+                f'({self._lift_tries}/{self._lift_retries + 1})')
+            self._lift_send('up' if self._state == LIFT_UP else 'down')
+            return False
+        if self._state == LIFT_UP:
+            self.get_logger().error(
+                'lift_bridge never acknowledged "up": the bridge is not '
+                f'running or the servo link is dead - backing out and aborting '
+                f'(rack {self._current_rack} stays on the floor)')
+            self._back_out()
+        else:
+            # Nothing better to do: the rack is already in the slot.  Say so
+            # loudly instead of reporting a clean run.
+            self.get_logger().error(
+                'lift_bridge never acknowledged "down"; the rack may still be '
+                'lifted - check servo_s1 before the next run')
+            self._delivery_counts = False
+            self._lift_ack = 'timeout'      # let the normal path continue
+        return self._lift_ack is not None
+
+    def _back_out(self):
+        """Reverse out of the rack before stopping: we are under it right now."""
+        if not (self._use_nav2 and self._use_docking) or self._v_exit <= 0.0:
+            self._finish('lift not acknowledged')
+            return
+        self._set_state(BACK_OUT)
+        travel = max(self._plate_to_center, self._stage_distance * 0.5)
+        self._back_out_until = self._now_plus(travel / self._v_exit)
+        self._cmd(-self._v_exit, 0.0)
 
     def _drive_to_destination(self):
         self._set_state(DRIVE_TO_DEST)
@@ -414,7 +493,8 @@ class GameManager(Node):
 
     def _lift_down(self):
         self._set_state(LIFT_DOWN)
-        self._lift_pub.publish(String(data='down'))
+        self._lift_tries = 0
+        self._lift_send('down')
         self._deadline = self._now_plus(self._lift_time)
 
     def _delivery_done(self):
@@ -443,6 +523,7 @@ class GameManager(Node):
             self._goal_handle.cancel_goal_async()
             self._goal_handle = None
         self._lift_pub.publish(String(data='down'))
+        self._result_pub.publish(String(data=reason))
         self._set_state(DONE)
         self.get_logger().info(
             f'mission finished: {reason}; '
@@ -536,11 +617,13 @@ class GameManager(Node):
     def _on_arrival_failed(self):
         if self._state == DRIVE_TO_RACK:
             self._rack_attempts += 1
-            if self._rack_attempts < 2:
-                # A single action-server timeout on a loaded Pi must not
-                # cost a whole rack; try the same goal once more.
+            if self._rack_attempts <= self._nav_retries:
+                # An action-server timeout on a loaded Pi must not cost a whole
+                # rack; the nominal run has ~30 s of margin, so retry more than
+                # once (nav_retries, default 2 -> three attempts).
                 self.get_logger().warn(
-                    f'cannot reach rack {self._current_rack}; retrying once')
+                    f'cannot reach rack {self._current_rack}; retrying '
+                    f'({self._rack_attempts}/{self._nav_retries})')
                 key = self._current_rack.lower()
                 self._drive_to(
                     self._param(f'rack_{key}_x'),
@@ -548,12 +631,15 @@ class GameManager(Node):
                     self._param(f'rack_{key}_yaw'))
             else:
                 self.get_logger().warn(
-                    f'giving up on rack {self._current_rack}')
+                    f'giving up on rack {self._current_rack} after '
+                    f'{self._rack_attempts} attempts')
                 self._next_rack()
         elif self._state == DRIVE_TO_DEST:
             self._dest_attempts += 1
-            if self._dest_attempts < 2:
-                self.get_logger().warn('retrying destination once')
+            if self._dest_attempts <= self._nav_retries:
+                self.get_logger().warn(
+                    f'retrying the destination '
+                    f'({self._dest_attempts}/{self._nav_retries})')
                 self._drive_to(*self._destination_pose())
             else:
                 # Do not throw away the rest of the match: put the rack down
@@ -599,6 +685,8 @@ class GameManager(Node):
                     f'skipping rack {self._current_rack}')
                 self._next_rack()
         elif self._state in (LIFT_UP, LIFT_DOWN):
+            if not self._lift_ack_ok(now):
+                return
             if now >= self._deadline:
                 if self._state == LIFT_UP:
                     self._drive_to_destination()
@@ -606,6 +694,10 @@ class GameManager(Node):
                     self._start_exit_slot()
                 else:
                     self._delivery_done()
+        elif self._state == BACK_OUT:
+            if now >= self._back_out_until:
+                self._cmd(0.0, 0.0)
+                self._finish('lift not acknowledged')
         elif self._state == WAIT_END_QR:
             if now >= self._deadline:
                 self._finish('END QR not seen in time')

@@ -271,6 +271,7 @@ class World:
         self.lift_dead = lift_dead
         self.speed_scale = speed_scale
         self.lift_ignored = 0
+        self.done_reason = None
         self.last_qr_pub = {}
         self.next_qr_t = 0.0
         self.missed_grabs = 0
@@ -288,6 +289,8 @@ class World:
             self.on_lift(msg.data)
         elif topic == '/game_state':
             self.state = msg.data
+        elif topic == '/mission_result':
+            self.done_reason = msg.data
         for cb in self.subs.get(topic, []):
             cb(msg)
 
@@ -333,6 +336,9 @@ class World:
         if self.lift_dead:                     # servo unplugged / bridge not running
             self.lift_ignored += 1
             return
+        # lift_bridge echoes the command; a dead bridge stays silent on purpose.
+        # Ack first: the grab can fail for geometric reasons and still be "served".
+        self.deliver('/lift_state', types.SimpleNamespace(data=word))
         if word == 'up' and self.attached is None:
             for k, r in self.racks.items():
                 c, s = math.cos(r['yaw']), math.sin(r['yaw'])

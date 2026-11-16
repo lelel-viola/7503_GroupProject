@@ -42,6 +42,10 @@ class LiftBridge(Node):
         self._repeat = max(1, int(self.get_parameter('repeat').value))
         self._pub1 = self.create_publisher(Int32, 'servo_s1', 10)
         self._pub2 = self.create_publisher(Int32, 'servo_s2', 10)
+        # Echo the word back: game_manager waits for it, so a bridge that is not
+        # running (or a dead servo link) shows up as a mission abort instead of a
+        # silent "nothing happened".
+        self._state_pub = self.create_publisher(String, '/lift_state', 10)
         self.create_subscription(String, '/lift_cmd', self._on_cmd, 10)
         self.get_logger().info(
             f'/lift_cmd up -> S1 {self._angles["up"][0]} deg, '
@@ -59,6 +63,7 @@ class LiftBridge(Node):
                 self._pub1.publish(Int32(data=s1))
             if s2 != DISABLED:
                 self._pub2.publish(Int32(data=s2))
+        self._state_pub.publish(String(data=word))
 
 
 def main(args=None):

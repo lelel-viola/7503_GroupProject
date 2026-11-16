@@ -160,6 +160,8 @@ ros2 topic echo /qr_detected                 # 起点前能读到 START
 | 钻货架时蹭到腿 | 车宽 vs 腿内净宽太紧：降 `v_servo`；检查 `plate_to_center`（0.074）、`camera_forward`（0.12）是否与实物一致 |
 | 抬起后 Nav2 不动 / 碰撞监视器冻结 | 货架腿被当成障碍：确认 `nav2_params.yaml` 里 `obstacle_min_range` / `laser_min_range` = 0.30 和碰撞多边形 ±0.13 都已生效（重新 build） |
 | 抬起货架但没离地 | `s1_up` 角度不够；`lift_time` 太短 |
+| 报 `lift_bridge never acknowledged "up"` 后倒车退出 | `lift_bridge` 没起（`ros2 node list` 应能看到）、`/lift_cmd` 话题名对不上、或 micro-ROS 断了；先 `ros2 topic echo /lift_state` 看有没有回送 |
+| 报 `lift down not acknowledged` 但不影响别的 | 桥在抬完之后挂了；这一件不计分，检查舵机线再跑 |
 | 小车丢了 WiFi 还在跑 | 固件还是旧的（没有 `cmd_vel` 超时）：重新烧录 |
 
 ## 8. 测试（不需要 ROS）
