@@ -15,7 +15,7 @@ HKU 2026–27 Semester A · DASE7503 Robotics Systems Integration 组项目。
 | `ros2_ws/` | ROS 2 工作区：`car_nav`（导航节点）、`my_amcl_localization`、`oradar_ros`（MS200 雷达驱动，包名 `oradar_lidar`）、`qr_scanner`、`team_proj2_pkg`（URDF + 四轮控制器 + 键盘遥控） |
 | `models/7503car/` | SolidWorks 导出的 URDF 包（`urdf/`、`meshes/`、`textures/`），`display.launch` / `gazebo.launch` 可直接看车 |
 | `assets/qr_samples/` | 两轮比赛的二维码样张（first_round 5 张、second_round 6 张），用来现场调试识别 |
-| `pi_stack/tests/` | 不依赖 ROS 的测试：状态机假世界仿真、二维码位姿解算、节点冒烟 |
+| `pi_stack/tests/` | 不依赖 ROS 的测试：状态机假世界仿真（8 场景）、蒙特卡洛（26 项）、货架坐标、Nav2 配置契约、二维码位姿解算、节点冒烟 |
 | `docs/` | 搭建与操作记录：`qr_scanning.md`、`build_and_run.md`、`setup/`（树莓派 ROS 安装、SSH 公钥） |
 
 ## 硬件
@@ -97,5 +97,9 @@ docker run -it --rm -v /dev:/dev -v /dev/shm:/dev/shm --privileged --net=host \
 - 2026-10-18：首次端到端排练跑通（传感器 + fake_base + Nav2 + game_manager），见排练记录。
 - 2026-11-12：队员上传的 `7503_GroupProject-fixed.zip` 里是比主线更新的 pi_stack（闭环取货 `DOCK_RACK`/
   `DOCK_SLOT`/`EXIT_SLOT`、二维码位姿 `/qr_detection`、`odom_raw` 修正、`lift_bridge`），已按普通文件入库；
-  依据见 `pi_stack/docs/FIX_NOTES.md`。固件改动与现场几何仍需上机验证。
+  依据见 `pi_stack/docs/FIX_NOTES.md`。**这份 zip 已从仓库移除**（它成了 11-17 之前的历史快照，留在本地
+  `projects/_old_snapshot/`），装机看 `RUN_GUIDE.md` 第 1 节。
+- 2026-11-17：货架坐标按课程图纸重测（旧表 y 镜像，偏 0.2~0.25 m）；footprint 换成实测 0.249×0.214 m；
+  底盘改成全向（`linear.y`、AMCL `OmniMotionModel`）；新增背面举架（绕到背面、原地转 180° 读背面的码）；
+  路径换成可见性图最短路；名义全程 **110 s**（余量约 70 s）。全部改动见 `FIX_NOTES.md` §6–§14。
 - 树莓派侧待办：USB 重枚举后的雷达恢复、现场建图与货架标定。

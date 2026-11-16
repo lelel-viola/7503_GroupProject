@@ -84,8 +84,11 @@ if [ -n "$MAP" ] && [ ! -f "$MAP" ]; then
     echo "map file not found: $MAP" >&2
     exit 2
 fi
-if [ "$SUPERVISOR" -eq 1 ] && [ ! -f "$HOME/dase7503/mission_supervisor.py" ]; then
-    echo "missing $HOME/dase7503/mission_supervisor.py" >&2
+SUPERVISOR_PY=${SUPERVISOR_PY:-$HOME/dase7503/mission_supervisor.py}
+if [ "$SUPERVISOR" -eq 1 ] && [ ! -f "$SUPERVISOR_PY" ]; then
+    echo "missing $SUPERVISOR_PY" >&2
+    echo "copy it first:  mkdir -p ~/dase7503/logs && cp <repo>/pi_stack/tools/mission_supervisor.py ~/dase7503/" >&2
+    echo "or point at it:  SUPERVISOR_PY=<path> $0 --supervisor ..." >&2
     exit 2
 fi
 
@@ -213,7 +216,7 @@ if [ "$SUPERVISOR" -eq 1 ]; then
         esac
         sleep 3
     done
-    start_bg supervisor python3 "$HOME/dase7503/mission_supervisor.py" --timeout 170
+    start_bg supervisor python3 "$SUPERVISOR_PY" --timeout 170
 fi
 
 echo

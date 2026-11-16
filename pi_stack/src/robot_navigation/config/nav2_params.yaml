@@ -11,7 +11,9 @@
 #     would close the 0.90 m corridor between the rack rows)
 #   * DWB instead of MPPI: fewer CPU cycles on the Pi 5 and simpler tuning
 #   * AMCL starts from the known start-zone pose, so no manual 2D Pose Estimate
-#   * speeds limited to 0.25 m/s for a small differential chassis
+#   * speeds limited to 0.25 m/s; the chassis is a 4-wheel mecanum, so the
+#     controller and AMCL are set up for holonomic motion (vy is allowed:
+#     game_manager already drives linear.y for the lateral approach)
 #
 # Frame tree expected at run time:
 #   map -> odom (AMCL) -> base_link (base firmware) -> lidar, camera (static)
@@ -47,7 +49,8 @@ amcl:
     recovery_alpha_fast: 0.0
     recovery_alpha_slow: 0.0
     resample_interval: 1
-    robot_model_type: "nav2_amcl::DifferentialMotionModel"
+    # mecanum: the robot really does move sideways, so the filter must model it
+    robot_model_type: "nav2_amcl::OmniMotionModel"
     save_pose_rate: 0.5
     sigma_hit: 0.2
     tf_broadcast: true
@@ -118,18 +121,18 @@ controller_server:
       plugin: "dwb_core::DWBLocalPlanner"
       debug_trajectory_details: false
       min_vel_x: 0.0
-      min_vel_y: 0.0
+      min_vel_y: -0.20          # mecanum: full lateral speed both ways
       max_vel_x: 0.25
-      max_vel_y: 0.0
+      max_vel_y: 0.20
       max_vel_theta: 1.0
       min_speed_xy: 0.0
       max_speed_xy: 0.25
       min_speed_theta: 0.0
       acc_lim_x: 0.8
-      acc_lim_y: 0.0
+      acc_lim_y: 1.0
       acc_lim_theta: 2.0
       decel_lim_x: -0.8
-      decel_lim_y: 0.0
+      decel_lim_y: -1.0
       decel_lim_theta: -2.0
       vx_samples: 15
       vy_samples: 5

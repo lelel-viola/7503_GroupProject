@@ -30,7 +30,8 @@ import sys
 
 FIELD = (3.02, 2.00)
 DEST_ZONE = (0.0, 0.8, 0.3, 1.7)          # x_min, x_max, y_min, y_max
-FOOTPRINT = 0.16                          # half-size of the 0.32 m square Nav2 footprint
+FOOT_HX, FOOT_HY = 0.1245, 0.107           # measured 0.229 x 0.194 m + 10 mm margin a side
+FOOTPRINT = FOOT_HX                        # kept for older callers that want one number
 
 # ----------------------------------------------------------------- measured / estimated data
 # Rack centres (x, y) in metres.  ESTIMATES from the course drawing + Game Field Map +
@@ -77,13 +78,18 @@ def rack_box(cx, cy):
 
 
 def footprint_clearance(x, y, yaw, boxes):
-    """Smallest gap (m) between the robot square and walls / boxes; negative = overlap."""
+    """Smallest gap (m) between the robot rectangle and walls / boxes; negative = overlap.
+
+    The rectangle is the real chassis (0.229 x 0.194 m) grown by 10 mm a side, the same
+    shape Nav2 uses.  It used to be a 0.32 m square, which under-reported every approach
+    by ~36% and pushed APPROACH_RANGE down to 0.30 m for no physical reason.
+    """
     c, s = math.cos(yaw), math.sin(yaw)
     pts = []
     n = 41
     for i in range(n):
-        t = -FOOTPRINT + 2 * FOOTPRINT * i / (n - 1)
-        pts += [(FOOTPRINT, t), (-FOOTPRINT, t), (t, FOOTPRINT), (t, -FOOTPRINT)]
+        t = -FOOT_HY + 2 * FOOT_HY * i / (n - 1)
+        pts += [(FOOT_HX, t), (-FOOT_HX, t), (t, FOOT_HY), (t, -FOOT_HY)]
     best = 1e9
     for px, py in pts:
         wx, wy = x + c * px - s * py, y + s * px + c * py
@@ -234,8 +240,11 @@ def write_yaml(path, centres, d):
     w('    dry_run_dock_time: 1.5')
     w('    end_scan_spin_w: 0.0         # rad/s: turn in place while waiting for END (0 = off)')
     w('    rack_scan_sweep_w: 0.0       # rad/s: sweep +-0.5 rad if the QR is not in view (0 = off)')
-    w('    rack_scan_sweep_delay: 2.0   # s without the QR before the sweep starts')
+    w('    rack_scan_sweep_delay: 1.0   # s without the QR before the sweep starts')
     w('    rack_scan_sweep_period: 1.5  # s per sweep leg')
+    w('    rear_dock_enabled: true      # front plate unreadable -> rear pad, spin 180, read the back plate')
+    w('    spin_w: 0.9                  # rad/s for SPIN_REAR / SPIN_BACK / SPIN_END')
+    w('    spin_tol: 0.05               # rad: stop a spin this close to the target heading')
     w('')
     w('    # One drop pose per delivery (robot centre = rack centre), in delivery order.')
     pts = '; '.join(f'{s["drop"][0]:.3f},{s["drop"][1]:.3f},{s["drop"][2]:.4f}' for s in d['slots'])
@@ -257,7 +266,7 @@ def write_yaml(path, centres, d):
             w(f'    rack_{low}_rear_x: {fmt(pad[0])}')
             w(f'    rack_{low}_rear_y: {fmt(pad[1])}')
             w(f'    rack_{low}_rear_yaw: {fmt(pad[2])}')
-    with open(path, 'w') as f:
+    with open(path, 'w', newline='\n') as f:      # LF on every OS: the repo stores yaml as LF
         f.write('\n'.join(lines) + '\n')
 
 

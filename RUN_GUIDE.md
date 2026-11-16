@@ -7,7 +7,8 @@
 
 | 内容 | 状态 |
 | --- | --- |
-| 状态机按 D→C→A→B 取货（顺序由 `tools/order_study.py` 选，见 FIX_NOTES §13）、钻进货架、抬起、送到槽位、放下、倒出 | ✅ 假世界 7 场景 + 蒙特卡洛失效注入全通过（真代码，假 ROS/Nav2/相机） |
+| 状态机按 D→C→A→B 取货（顺序由 `tools/order_study.py` 选，见 FIX_NOTES §13）、钻进货架、抬起、送到槽位、放下、倒出 | ✅ 假世界 8 场景 + 蒙特卡洛 26 项断言全通过（真代码，假 ROS/Nav2/相机） |
+| Nav2 / AMCL 按麦轮全向配置（`OmniMotionModel`、`max_vel_y 0.20`）、footprint 用实测矩形 | ✅ `tests/test_config_contract.py` 守着；改回差速、改大 footprint 都会报红 |
 | 二维码解码 + 距离/偏移（`solvePnP`） | ✅ 合成图测过，0.45 m 内误差 < 1 cm（5 cm 的码，640x480） |
 | 货架坐标、左右、二维码边长、升降方向、车宽 vs 货架腿间距 | ⚠ **估计值，必须现场核对**（第 3 节） |
 | 固件改动（超时、时间同步） | ⚠ **没编译过**，请你们编译烧录（第 4 节） |
@@ -15,23 +16,24 @@
 
 ## 1. 装到树莓派
 
+代码就在这个仓库的 `pi_stack/` 里，**不要再去解压任何 zip**：根目录那个 `7503_GroupProject-fixed.zip` 是 11-12 的
+旧快照，已经被 `pi_stack/` 里的版本全面超过（坐标、footprint、全向横移、背面举架、路径优化都不在里面）。
+
 ```bash
-cd ~
-unzip ~/Downloads/7503_GroupProject-fixed.zip            # 得到 7503_GroupProject-main/
-# 把四个包覆盖到工作区（如果 ~/lidar_ros_ws/src 里是指向仓库的软链接，直接覆盖仓库目录即可）
-rsync -a ~/7503_GroupProject-main/pi_stack/src/ ~/lidar_ros_ws/src/
+cd ~/7503_GroupProject-main                       # 或者你们 clone 的位置
+rsync -a pi_stack/src/ ~/lidar_ros_ws/src/        # 四个包；工作区里是软链接的话直接改仓库也行
 
 source /opt/ros/jazzy/setup.bash
 cd ~/lidar_ros_ws
 colcon build --symlink-install --packages-select qr_scanner robot_bringup game_manager robot_navigation
 source install/setup.bash
+
+# start_match.sh --supervisor 从这个固定位置找脚本，所以必须先拷过去
+mkdir -p ~/dase7503/logs
+cp ~/7503_GroupProject-main/pi_stack/tools/mission_supervisor.py ~/dase7503/
 ```
 
 没有新增系统依赖（`tf2_ros`、OpenCV、numpy 都已在 Jazzy 桌面版里）。
-
-> 只想用补丁（`7503_fixes.patch`，`cd 仓库上一级 && patch -p1 < 7503_fixes.patch`）而不是整包的话：补丁带不了二进制的
-> `field.pgm`，打完补丁后在 `pi_stack` 里运行一次 `python3 tools/make_field_map.py`（只画墙的新地图）和
-> `python3 tools/make_game_params.py` 即可。
 
 ## 2. 先在桌面上跑一遍（不接底盘）
 
@@ -55,8 +57,8 @@ source install/setup.bash
 
 ```bash
 cd ~/7503_GroupProject-main/pi_stack
-python3 tools/make_game_params.py --centres "A:1.130,0.525;B:1.830,1.385;C:1.320,1.695;D:1.920,0.385"
-#                                  ↑ 换成你们的实测值；不带 --centres 就用脚本里的估计值
+python3 tools/make_game_params.py --centres "A:1.334,0.321;B:1.935,1.610;C:1.135,1.460;D:1.835,0.621"
+#                                  ↑ 这是从课程图纸量出来的标称值，现场必须换成卷尺量到的值
 # 它会写 src/game_manager/config/game_params.yaml，并打印车体与墙/货架的间隙表（出现 COLLIDES 要先处理）
 rsync -a src/game_manager/config/ ~/lidar_ros_ws/src/game_manager/config/    # 同步到工作区（用了软链接就不需要）
 ```
@@ -86,6 +88,17 @@ ros2 topic pub --once /lift_cmd std_msgs/msg/String "{data: down}"
 `servo_s1` 默认 up = 90°、down = 50°（来自键盘遥控的 z / c 键）。方向反了或角度不对，改
 `pi_stack/src/robot_bringup/scripts/lift_bridge.py` 里 `s1_up` / `s1_down` 的默认值（如果升降用的是 S2，同样改 `s2_*`，`-1000` 表示不动）。
 还要确认：`up` 之后货架腿离地至少 2 cm（规则：货架不能碰地面）。
+
+### 3.4 现场必量的 6 个数，量完改哪里
+
+| 量什么 | 怎么量 | 改哪里 |
+| --- | --- | --- |
+| 货架中心 x/y（4 个） | 卷尺从目的区内壁往起点方向量 x，从左墙往上量 y | `python3 tools/make_game_params.py --centres "A:x,y;..."` 重新生成 |
+| 二维码边长 | 只量黑白方块部分，不含白边 | `--qr-side`（默认 0.05 m）；读数与它成正比 |
+| 货架腿内净宽 | 两个前腿内侧之间 | 小于 0.25 m 就要降 `v_servo`，并在 `nav2_params.yaml` 的 `FootprintApproach` 里收窄 |
+| 轮径 | 卷尺量直径 | `chassis_firmware/components/car_motion/car_motion.h` 的 `WHEEL_RADIUS`；`motor_control_XYR` 里同名量 |
+| 轮距/轴距（Lx/Ly） | 左右轮心距、前后轮心距的一半 | 同上，`Lx`/`Ly`；`ROBOT_APB` 必须等于 `Lx+Ly`（现在写的 0.115，实测应是 0.1615） |
+| 升降行程与中心 | 抬起到顶时货架腿离地多少、升降面在 base_link 前方多远 | `lift_bridge.py` 的 `s1_up`；`game_params.yaml` 的 `lift_offset` |
 
 ## 4. 固件：编译、烧录、验证
 
@@ -145,7 +158,7 @@ ros2 topic echo /qr_detected                 # 起点前能读到 START
 | `lift_offset` | 0.0 | 升降中心在 base_link 前方多远（m）；不为 0 要填 |
 | `dock_timeout` | 25 | 单次对位超时，超时放弃该货架 |
 | `servo_acquire_timeout` | 2.5 | 二维码几何一直没来：没有几何功能 → 名义中心；有几何功能但看不到该货架 → 放弃 |
-| `rack_scan_sweep_w` | 0.35 | 接近点看不到标签时左右扫视的角速度（0 关闭；现在是横移扫视） |
+| `rack_scan_sweep_w` | 0.0 | 左右扫视的角速度；0 = 关（现在改成 ±0.16 m 的正弦横移扫视，全程不转头） |
 | `rear_dock_enabled` | true | 正面标签读不到时，绕到货架背面、原地转 180° 扫背面标签再托举 |
 | `spin_w` | 0.9 | 原地转向的角速度（rad/s）；只在货架背面和终点前各用一次 |
 | `rack_<k>_prefer_back` | false | 让某一架直接从背面读码托举；实测在本场地更慢（FIX_NOTES §14），只作实验开关 |
@@ -171,9 +184,10 @@ ros2 topic echo /qr_detected                 # 起点前能读到 START
 
 ```bash
 cd ~/7503_GroupProject-main/pi_stack
-python3 tests/test_game_manager_sim.py     # 真 game_manager 在假世界里跑 7 个场景（-v 看详细日志）
+python3 tests/test_game_manager_sim.py     # 真 game_manager 在假世界里跑 8 个场景（-v 看详细日志）
 python3 tests/test_mission_mc.py           # 名义×8 seed、降速、Nav2 拒单、无位姿、升降失效、摆位误差
 python3 tests/test_field_layout.py         # 三张坐标表与课程图纸一致
+python3 tests/test_config_contract.py      # Nav2 全向 / footprint / game_params 必须是生成出来的那套
 python3 tools/order_study.py --seeds 5     # 24 种取货顺序的用时/撞架排行
 python3 tests/test_qr_geometry.py          # 二维码解码 + 位置精度
 python3 tests/test_nodes_smoke.py          # qr_node / odom_to_tf / lift_bridge 的真实回调（假 ROS）
@@ -194,7 +208,7 @@ python3 tools/render_mission.py --scenario lift-fault   --out lift.mp4        # 
 ```bash
 pip3 install --user "numpy==1.26.4" "opencv-contrib-python==4.10.0.84"   # 见下，别用 apt 的
 python3 -c "import cv2,numpy; print(cv2.__version__, hasattr(cv2,'QRCodeEncoder'), numpy.__version__)"  # 要 4.x True 1.26.x
-python3 -m qr_scanner.qr_node                                            # 终端 1
+ros2 run qr_scanner qr_node                                              # 终端 1
 python3 tools/publish_fake_qr.py --text RACKA_4X6M                       # 终端 2，应报 fwd 误差 <1 cm
 ```
 
