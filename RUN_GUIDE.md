@@ -97,8 +97,12 @@ ros2 topic pub --once /lift_cmd std_msgs/msg/String "{data: down}"
 | 二维码边长 | 只量黑白方块部分，不含白边 | `--qr-side`（默认 0.05 m）；读数与它成正比 |
 | 货架腿内净宽 | 两个前腿内侧之间 | 小于 0.25 m 就要降 `v_servo`，并在 `nav2_params.yaml` 的 `FootprintApproach` 里收窄 |
 | 轮径 | 卷尺量直径 | `chassis_firmware/components/car_motion/car_motion.h` 的 `WHEEL_RADIUS`；`motor_control_XYR` 里同名量 |
-| 轮距/轴距（Lx/Ly） | 左右轮心距、前后轮心距的一半 | 同上，`Lx`/`Ly`；`ROBOT_APB` 必须等于 `Lx+Ly`（现在写的 0.115，实测应是 0.1615） |
+| 轮距/轴距（Lx/Ly） | 左右轮心距、前后轮心距的一半 | `car_motion.h` 的 `ROBOT_WIDTH`/`ROBOT_LENGTH`；`ROBOT_APB` 必须等于 半轴距+半轮距（已按实测改成 0.1615） |
 | 升降行程与中心 | 抬起到顶时货架腿离地多少、升降面在 base_link 前方多远 | `lift_bridge.py` 的 `s1_up`；`game_params.yaml` 的 `lift_offset` |
+
+硬件清单（发的是什么、烧的是哪版固件、odom 刻度在哪标定）见 [`pi_stack/docs/hardware.md`](pi_stack/docs/hardware.md)：
+车上预装的是厂商 micro-ROS 固件，对应 `chassis_firmware/`；`motor_control_XYR/` 只是台架练习，不参加比赛。
+odom 刻度用厂商的 `calibrate_linear` / `calibrate_angular` 标（转 360°、直行 1 m 比对），别自己发明。
 
 ## 4. 固件：编译、烧录、验证
 

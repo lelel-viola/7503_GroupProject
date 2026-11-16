@@ -12,10 +12,11 @@ HKU 2026–27 Semester A · DASE7503 Robotics Systems Integration 组项目。
 | --- | --- |
 | `pi_stack/` | 树莓派 5 上的 ROS 2 Jazzy 软件：`qr_scanner`、`robot_bringup`、`game_manager`、`robot_navigation`（SLAM / Nav2 配置与地图）、`tools/`；一条 `start_match.sh` 起全场 |
 | `chassis_firmware/` | ESP-IDF + micro-ROS 底盘固件：`cmd_vel` → 电机 PID、编码器 `odom` 回传、舵机；`src/car_ws/keyboard_teleop` 是键盘遥控节点 |
-| `ros2_ws/` | ROS 2 工作区：`car_nav`（导航节点）、`my_amcl_localization`、`oradar_ros`（MS200 雷达驱动，包名 `oradar_lidar`）、`qr_scanner`、`team_proj2_pkg`（URDF + 四轮控制器 + 键盘遥控） |
+| `ros2_ws/` | 组里旧工作区：`car_nav`（导航节点）、`my_amcl_localization`、`oradar_ros`（MS200 雷达驱动，包名 `oradar_lidar`）、`qr_camera_probe`（相机台架脚本，原 `qr_scanner`，改名避免与比赛节点同名）、`team_proj2_pkg`（URDF + 四轮控制器 + 键盘遥控）。比赛只跑 `pi_stack/` |
 | `models/7503car/` | SolidWorks 导出的 URDF 包（`urdf/`、`meshes/`、`textures/`），`display.launch` / `gazebo.launch` 可直接看车 |
 | `assets/qr_samples/` | 两轮比赛的二维码样张（first_round 5 张、second_round 6 张），用来现场调试识别 |
 | `pi_stack/tests/` | 不依赖 ROS 的测试：状态机假世界仿真（8 场景）、蒙特卡洛（26 项）、货架坐标、Nav2 配置契约、二维码位姿解算、节点冒烟 |
+| `pi_stack/docs/hardware.md` | 硬件清单、板子烧的是哪版固件、odom 刻度怎么标定（来自课程材料与厂商教程） |
 | `docs/` | 搭建与操作记录：`qr_scanning.md`、`build_and_run.md`、`setup/`（树莓派 ROS 安装、SSH 公钥） |
 
 ## 硬件

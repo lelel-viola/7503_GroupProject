@@ -1,0 +1,68 @@
+# 硬件清单与固件归属
+
+这份文件回答三个现场最容易被问住的问题：**车上到底装了什么**、**烧的是哪版固件**、**odom 的刻度该在哪里标定**。
+内容来自课程材料 `projects/project_docs/3. Group Projects Materials.pdf` 与厂商仓库 `projects/MicroROS-Board/`。
+
+## 1. 课程发的硬件（BOM）
+
+| 部件 | 型号 / 备注 |
+| --- | --- |
+| 主控扩展板 | **Micro-ROS Controller Board for Raspberry Pi 5**（Yahboom）：ESP32-S3 协处理器、4 路编码器电机驱动、2 路 PWM 舵机、1 路雷达接口、6 轴 IMU，**出厂预装 micro-ROS 固件**，同时给 Pi 5 供 5.1 V / 5 A |
+| 上位机 | Raspberry Pi 5 8 GB + 散热风扇 + 32 GB 卡 |
+| 相机 | **Camera Module 3** + 排线（本项目的二维码识别用它） |
+| 雷达 | **MS200** + 转接板（`oradar_lidar` 驱动） |
+| 驱动轮 | **65 mm 麦克纳姆轮** ×4 + 310 电机转接件 |
+| 电机 | **310 DC Encoder Motor** ×4 |
+| 舵机 | **MG996（180°）**，接在板上 `servo_s1`，本项目用它做升降（`lift_bridge.py` 里 `s1_up 90 / s1_down 50`） |
+
+接线警告（材料原文）：310 电机的**白色插头接控制板、黑色插头接电机**，接反会烧控制板。
+
+## 2. 烧的是哪版固件
+
+板子出厂就带 Yahboom 的 micro-ROS 固件，走 WiFi-UDP 与树莓派上的 agent 通信：
+
+```bash
+sudo docker run -it --rm -v /dev:/dev -v /dev/shm:/dev/shm --privileged \
+  --net=host microros/micro-ros-agent:humble udp4 --port 8090 -v4
+```
+
+仓库里两份底盘代码的分工，别搞混：
+
+| 路径 | 是什么 | 比赛用吗 |
+| --- | --- | --- |
+| `chassis_firmware/` | ESP-IDF + micro-ROS 的固件工程，**与板子里预装的是同一血统**；发布 `/odom`、`/rpms`，订阅 `/cmd_vel`（含 `linear.y`）、`/set_pwm`、`/set_rpm`、`/set_pid`，带 500 ms `cmd_vel` 超时与 `rmw_uros_sync_session` 对时 | **是** |
+| `motor_control_XYR/` | 组里照厂商基础教程写的四份 Arduino sketch（`single_motor_pwm` → `single_motor_pid` → `four_motors_pid` → `mecanum_cmd_vel`），只发 `/rpms`、没有 `/odom`、没有升降、没有超时 | 否，台架调参用 |
+
+所以：**如果车上还能连上 agent 并看到 `/odom`，说明跑的是 `chassis_firmware` 这一版**；如果只有 `/rpms` 没有 `/odom`，那就是 Arduino 那版，得先刷回去。
+
+底盘几何常量在 `chassis_firmware/components/car_motion/car_motion.h`：
+
+```c
+#define ROBOT_WIDTH  (0.159f)   // 2 * 0.0795，轮距
+#define ROBOT_LENGTH (0.164f)   // 2 * 0.082，轴距
+#define ROBOT_APB    (0.1615f)  // 半轴距 + 半轮距 = 0.082 + 0.0795
+```
+
+`ROBOT_APB` 直接影响正逆解：写成 Yahboom 默认的 0.115 会让 odom 转角**虚报 1.40 倍**（发同样的角速度，车实际只转 0.71 倍），闭环转 180° 会提前停。
+
+## 3. odom 刻度在哪儿标定
+
+厂商教程 `projects/MicroROS-Board/05. Robot basic course/` 给了现成流程，**不要自己发明**：
+
+1. 起 agent（上面那条 docker 命令），车开机连上。
+2. 线速度：`ros2 launch yahboomcar_bringup yahboomcar_bringup_launch.py` → `ros2 run yahboomcar_bringup calibrate_linear` → `ros2 run rqt_reconfigure rqt_reconfigure`，调 `odom_linear_scale_correction`，让"命令直行 1 m"与卷尺量出来的一致。
+3. 角速度：同法跑 `calibrate_angular`，调 `odom_angular_scale_correction`，让"命令转 360°"与地上贴的角度一致。
+4. 源码参考：`/home/yahboom/yahboomcar_ws/src/yahboomcar_bringup/`（`calibrate_linear.py`、`calibrate_angular.py`）。
+
+标定前先把 `ROBOT_APB` 改对，否则标定系数会把几何错误一起吸收掉——换场地或换底盘就又错了。
+
+## 4. 现场必量的数（与 `RUN_GUIDE.md` §3.4 同一张表）
+
+| 要量的 | 量法 | 量完改哪里 |
+| --- | --- | --- |
+| 四个货架中心 | 卷尺从场地左下角量 `(x, y)`，二维码面朝起点 | `python3 tools/make_game_params.py --centres "A:x,y;B:x,y;C:x,y;D:x,y"` |
+| 二维码边长 | 卡尺量黑框外沿 | `qr_side`（相机节点参数） |
+| 货架腿内净宽 | 卡尺量两条前腿之间 | 与车宽 0.194 m 比较，小于 0.24 m 就要改 `target_width` |
+| 轮径 | 卡尺量轮子外径 | 固件 `WHEEL_RADIUS` / Arduino `WHEEL_RADIUS` |
+| 半轴距 / 半轮距 | 量四个轮心 | `ROBOT_APB = 半轴距 + 半轮距` |
+| 升降行程与中心 | 卷尺量抬起到位时托板高度 | `lift_cmd` 的 `s1_up` 角度 |

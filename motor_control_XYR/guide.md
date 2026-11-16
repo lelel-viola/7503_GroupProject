@@ -1,3 +1,9 @@
+> **这份代码不参加比赛。**
+> 它是照厂商基础教程写的四阶段练习（单电机 PWM → 单电机 PID → 四电机 PID → 麦克纳姆 + `/cmd_vel`），
+> 只发 `/rpms`、**没有 `/odom`**、没有升降舵机、没有 `cmd_vel` 超时，`ros2 launch robot_bringup` 起不来。
+> 比赛用的是板子里预装的 micro-ROS 固件，对应仓库 `chassis_firmware/`；分工见 `pi_stack/docs/hardware.md`。
+> 这里的 `Lx 0.06 / Ly 0.10` 之和 0.16 与实测的 0.1615 只差 1%，运动学碰巧对，但两个数本身写反了（真实半轴距 0.082、半轮距 0.0795）。
+
 Note：电控控制
 
 电机
