@@ -268,7 +268,9 @@ class World:
         self.qr_geometry = qr_geometry
         self.chassis_hy = chassis_hy
         self.collisions = {'wall': 0, 'rack': 0}
-        self.route_cuts = 0            # Nav2 goals where no rack-free route was found
+        self.route_cuts = 0
+        self.carried_hits = set()
+        self.rel_xy = (0.0, 0.0)            # Nav2 goals where no rack-free route was found
         self.turns = 0
         self.handling = None            # rack on/under the plate right now
         self._in_col = {'wall': False, 'rack': False}
@@ -304,12 +306,9 @@ class World:
         elif topic == '/game_state':
             self.state = msg.data
             if self.state in ('DOCK_RACK', 'DOCK_SLOT') and self.pending_nav is not None:
-                # The node takes the wheel the moment it starts lining up with a rack.
-                # A mecanum base finishes the turn on the spot (0.5 s) and then slides in
-                # sideways, so the held Nav2 yaw is snapped to the goal before hand-over --
-                # leaving a half-turned 0.25 m chassis next to a rack leg is what put a
-                # corner into B's leg at 51 s.
-                self.robot.yaw = self.pending_nav['goal'][2]
+                # The node takes the wheel the moment it starts lining up with a rack;
+                # Nav2 must stop driving, or the two of them fight over /cmd_vel.
+                # The chassis does not turn to hand over: it keeps pointing -x all run.
                 self.robot.v = self.robot.vy = self.robot.w = 0.0
                 self.pending_nav = None
         elif topic == '/mission_result':
@@ -369,6 +368,7 @@ class World:
                 along, lat = dx * c + dy * s, -dx * s + dy * c
                 if abs(along) < 0.07 and abs(lat) < 0.05:
                     self.attached, self.rel_yaw, self.lifted = k, wrap(r['yaw'] - rb.yaw), True
+                    self.rel_xy = (along, lat)      # where the rack sits on the forks
                     self.handling = k
                     return
             self.missed_grabs += 1
@@ -380,14 +380,28 @@ class World:
     def sync_rack(self):
         if self.attached and self.lifted:
             r, rb = self.racks[self.attached], self.robot
-            r['x'], r['y'], r['yaw'] = rb.x, rb.y, wrap(rb.yaw + self.rel_yaw)
+            c, s = math.cos(rb.yaw), math.sin(rb.yaw)
+            ox, oy = self.rel_xy
+            r['x'], r['y'] = rb.x + c * ox - s * oy, rb.y + s * ox + c * oy
+            r['yaw'] = wrap(rb.yaw + self.rel_yaw)
 
     # -------------------------------------------------------------- path planning
     # Nav2 is modelled as a planner + a 0.22 m/s follower: the route is routed around the
     # racks (a real planner never drives through one) and the chassis is *swept* along it,
     # so a path that cuts a rack shows up in check_collisions() instead of being silently
     # teleported through.
-    def _chassis_hits_rack(self, x, y, rack, pad=0.0):
+    def _carried_frame(self):
+        """Box that has to stay clear of the other racks: the load when carrying one."""
+        if self.attached and self.lifted:
+            return (RACK_DX / 2, RACK_DY / 2, self._carried_offset())
+        return (PATH_HX, PATH_HY, (0.0, 0.0))
+
+    def _carried_offset(self):
+        c, s = math.cos(self.robot.yaw), math.sin(self.robot.yaw)
+        ox, oy = self.rel_xy
+        return (c * ox - s * oy, s * ox + c * oy)
+
+    def _chassis_hits_rack(self, x, y, rack, pad=0.0, box=None):
         """Exact SAT test: axis-aligned chassis rectangle vs the rack's rectangle.
 
         The chassis keeps its heading for the whole leg (mecanum strafes sideways), so
@@ -397,7 +411,8 @@ class World:
         c, s = math.cos(rack['yaw']), math.sin(rack['yaw'])
         dx, dy = rack['x'] - x, rack['y'] - y
         for ax, ay in ((1.0, 0.0), (0.0, 1.0), (c, s), (-s, c)):
-            r_chassis = PATH_HX * abs(ax) + PATH_HY * abs(ay)
+            hx, hy = (PATH_HX, PATH_HY) if box is None else box[:2]
+            r_chassis = hx * abs(ax) + hy * abs(ay)
             r_rack = ((RACK_DX / 2 + pad) * abs(c * ax + s * ay)
                       + (RACK_DY / 2 + pad) * abs(-s * ax + c * ay))
             if abs(dx * ax + dy * ay) > r_chassis + r_rack:
@@ -405,10 +420,11 @@ class World:
         return True
 
     def _blocked(self, x, y, inflate=None, skip=(), pad=0.0):
+        hx, hy, (ox, oy) = self._carried_frame()
         for k, r in self.racks.items():
             if k in skip:
                 continue
-            if self._chassis_hits_rack(x, y, r, pad=pad):
+            if self._chassis_hits_rack(x + ox, y + oy, r, pad=pad, box=(hx, hy)):
                 return True
         return False
 
@@ -529,42 +545,17 @@ class World:
         route, rb = pn['route'], self.robot
         want = f * pn['len']
         done = 0.0
-        yaw_now = pn['yaw0']
-        if abs(wrap(pn['goal'][2] - pn['yaw0'])) > 1e-3 and not pn.get('turned'):
-            pn['turned'] = True
-            self.turns += 1
         for i in range(len(route) - 1):
             a, b = route[i], route[i + 1]
             seg = math.dist(a, b)
             if seg <= 1e-9:
                 continue
-            yaw_now = self._spin_yaw(pn)
             if done + seg >= want:
                 r = (want - done) / seg
                 rb.x, rb.y = a[0] + (b[0] - a[0]) * r, a[1] + (b[1] - a[1]) * r
-                rb.yaw = yaw_now
-                return
+                return                       # heading is never touched: pure translation
             done += seg
         rb.x, rb.y = route[-1]
-        rb.yaw = self._spin_yaw(pn)
-
-    def _spin_yaw(self, pn):
-        """Heading during a leg: hold yaw0, spin in place over the last 20% of the ETA.
-
-        The chassis is re-oriented before the goal, not at it: the closest approach pose
-        clears a rack by 0.11 m and the 0.25 x 0.21 m chassis needs 0.16 m around its
-        centre to turn, so the turn has to happen on the way in.
-        """
-        goal_yaw = pn['goal'][2]
-        if abs(wrap(goal_yaw - pn['yaw0'])) < 1e-3:
-            return goal_yaw
-        span = max(pn['t_end'] - pn['t0'], 1e-6)
-        f = (self.t - pn['t0']) / span
-        if f < 0.8:
-            return pn['yaw0']
-        k = min(1.0, (f - 0.8) / 0.2)
-        return wrap(pn['yaw0'] + (goal_yaw - pn['yaw0']) * k)
-
 
     # -------------------------------------------------------------- QR camera
     def visible_plates(self):
@@ -615,6 +606,20 @@ class World:
                 self.scanned.append((round(self.t, 1), text))
                 self.on_publish('/qr_detected', types.SimpleNamespace(data=text))
 
+    @staticmethod
+    def _sat_rect(x1, y1, a1, hx1, hy1, x2, y2, a2, hx2, hy2):
+        """Separating-axis test between two oriented rectangles."""
+        dx, dy = x2 - x1, y2 - y1
+        for a in (a1, a1 + math.pi / 2, a2, a2 + math.pi / 2):
+            ax, ay = math.cos(a), math.sin(a)
+            r1 = hx1 * abs(ax * math.cos(a1) + ay * math.sin(a1)) + \
+                hy1 * abs(-ax * math.sin(a1) + ay * math.cos(a1))
+            r2 = hx2 * abs(ax * math.cos(a2) + ay * math.sin(a2)) + \
+                hy2 * abs(-ax * math.sin(a2) + ay * math.cos(a2))
+            if abs(dx * ax + dy * ay) > r1 + r2:
+                return False
+        return True
+
     # -------------------------------------------------------------- physics
     def check_collisions(self):
         rb = self.robot
@@ -627,10 +632,21 @@ class World:
             for lx, ly in self.rack_legs(k):
                 if any(abs(px - lx) < LEG / 2 and abs(py - ly) < LEG / 2 for px, py in pts):
                     rack_hit = True
-        if self.attached and self.lifted:                      # carried rack vs walls
+        if self.attached and self.lifted:
+            # the load is 0.35 m wide: it sweeps racks the chassis alone would clear
             r = self.racks[self.attached]
             rp = self.rect_pts(r['x'], r['y'], r['yaw'], RACK_DX / 2, RACK_DY / 2)
             wall = wall or any(not (0 <= px <= FIELD[0] and 0 <= py <= FIELD[1]) for px, py in rp)
+            for k in self.racks:
+                if k == self.attached:
+                    continue
+                o = self.racks[k]
+                if self._sat_rect(r['x'], r['y'], r['yaw'], RACK_DX / 2, RACK_DY / 2,
+                                  o['x'], o['y'], o['yaw'], RACK_DX / 2, RACK_DY / 2):
+                    rack_hit = True
+                    self.carried_hits.add(k)
+                    if self.verbose:
+                        print(f'    [{self.t:6.1f}s SWEEP] rack {self.attached} touches {k}')
         for key, hit in (('wall', wall), ('rack', rack_hit)):
             if hit and not self._in_col[key]:
                 self.collisions[key] += 1
@@ -649,6 +665,8 @@ class World:
             c, s = math.cos(rb.yaw), math.sin(rb.yaw)
             rb.x += (rb.v * c - rb.vy * s) * dt
             rb.y += (rb.v * s + rb.vy * c) * dt
+            if abs(rb.w) > 1e-3:
+                self.turns += 1               # any rotation at all is a modelling error now
             rb.yaw = wrap(rb.yaw + rb.w * dt)
         self.t += dt
         pn = self.pending_nav
@@ -662,8 +680,7 @@ class World:
             if pn['ok']:
                 gx, gy, gyaw = pn['goal']
                 rb.x, rb.y = gx + self.rng.normal(0, 0.03), gy + self.rng.normal(0, 0.03)
-                rb.yaw = wrap(gyaw + self.rng.normal(0, 0.05))
-                rb.v = rb.w = 0.0
+                rb.v = rb.w = 0.0        # heading untouched: the base never rotates
                 pn['fut'].set_result(AutoNS(status=4))
             else:
                 pn['fut'].set_result(AutoNS(status=6))

@@ -63,12 +63,14 @@ def group(title):
 def main():
     # ---------------------------------------------------------------- 1 timing
     group('1) nominal, 8 seeds: does 3 minutes hold')
-    times, racks, cuts = [], [], 0
+    times, racks, cuts, turns, swept = [], [], 0, 0, set()
     for seed in range(1, 9):
         w = run(seed=seed)
         times.append(w.t)
         racks.append(len(w.racks_in_zone()))
         cuts += w.route_cuts
+        turns += w.turns
+        swept |= w.carried_hits
     times_sorted = sorted(times)
     p95 = times_sorted[int(0.95 * (len(times_sorted) - 1))]
     check('all four racks delivered every seed', min(racks) == 4, f'delivered {racks}')
@@ -77,6 +79,10 @@ def main():
           f'margin {LIMIT - max(times):.1f}s')
     check('every Nav2 goal got a rack-free route', cuts == 0,
           f'{cuts} goal(s) had to fall back to a straight line over 8 seeds')
+    check('the chassis never rotates (mecanum: no turn is ever needed)', turns == 0,
+          f'{turns} tick(s) with a non-zero angular command over 8 seeds')
+    check('the carried rack never sweeps another rack', not swept,
+          f'load touched {sorted(swept) or "nothing"}')
 
     # ---------------------------------------------------------------- 2 speed
     group('2) chassis slower than nominal 0.22 m/s')

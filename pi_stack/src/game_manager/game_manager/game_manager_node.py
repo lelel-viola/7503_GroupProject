@@ -46,7 +46,7 @@ from rclpy.time import Time
 from std_msgs.msg import Bool, Int32, String
 
 from .motion import (Pose2D, line_cmd, plate_in_map, rack_centre_from_plate,
-                     servo_cmd, wrap)
+                     servo_cmd, strafe_cmd, strafe_line_cmd, strafe_servo, wrap)
 
 try:
     from nav2_msgs.action import NavigateToPose
@@ -150,13 +150,20 @@ class GameManager(Node):
         self.declare_parameter('v_exit', 0.12)
         self.declare_parameter('dry_run_dock_time', 1.5)
         # While waiting for END, turn in place to look for the plate.
-        self.declare_parameter('end_scan_spin_w', 0.5)
+        self.declare_parameter('end_scan_spin_w', 0.0)
+        # The END plate hangs at the far end of the field; after the last drop the robot
+        # strafes to a point in front of it (no rotation at all) and waits there.
+        self.declare_parameter('end_scan_standoff', 0.50)
+        self.declare_parameter('end_scan_use_pose', True)
         # At the approach pose the rack's plate may sit just outside the camera's
         # field of view (Nav2 stops within 10 cm / 11 deg of the goal, the rack
         # position is only known to a few cm): after `delay` s without the QR,
         # sweep left / right by about +-0.5 rad until it shows up.
-        self.declare_parameter('rack_scan_sweep_w', 0.35)
-        self.declare_parameter('rack_scan_sweep_delay', 2.0)
+        self.declare_parameter('rack_scan_sweep_w', 0.0)
+        # Rotation-free search: a mecanum base slides +-`rack_scan_strafe` m across the
+        # approach pose instead of panning the camera.  At 0.5 m the plate moves 18 deg.
+        self.declare_parameter('rack_scan_strafe', 0.16)
+        self.declare_parameter('rack_scan_sweep_delay', 1.0)
         self.declare_parameter('rack_scan_sweep_period', 1.5)
         for letter in RACK_LETTERS:
             key = letter.lower()
@@ -205,9 +212,13 @@ class GameManager(Node):
         self._v_exit = self._param('v_exit')
         self._dry_run_dock_time = self._param('dry_run_dock_time')
         self._end_spin_w = self._param('end_scan_spin_w')
+        self._end_standoff = self._param('end_scan_standoff')
+        self._end_use_pose = self._param('end_scan_use_pose')
         self._sweep_w = self._param('rack_scan_sweep_w')
         self._sweep_delay = self._param('rack_scan_sweep_delay')
         self._sweep_period = self._param('rack_scan_sweep_period')
+        self._scan_strafe = self._param('rack_scan_strafe')
+        self._wait_pose = None
         self._state_t0 = 0.0
 
         order = str(self.get_parameter('rack_order').value)
@@ -610,6 +621,8 @@ class GameManager(Node):
     def _on_arrival(self):
         if self._state == DRIVE_TO_RACK:
             self._set_state(WAIT_RACK_QR)
+            pose = self._get_pose()
+            self._wait_pose = None if pose is None else (pose.x, pose.y)
             self._deadline = self._now_plus(self._rack_scan_timeout)
             self.get_logger().info(
                 f'at rack {self._current_rack}; waiting for its QR')
@@ -824,9 +837,40 @@ class GameManager(Node):
             self._delivery_done()
 
     def _on_motion_tick(self):
+        if self._state == WAIT_END_QR and self._end_use_pose:
+            # Slide in front of the END plate instead of turning to look for it:
+            # line up in y first (clear of the delivered racks), then close in on x.
+            pose = self._get_pose()
+            if pose is not None:
+                heading = wrap(self._front_yaw + math.pi)
+                dx_end, dy_end, _ = self._destination_pose()
+                tx, ty = dx_end + self._end_standoff, dy_end
+                if abs(pose.y - ty) > 0.05:
+                    target = (pose.x, ty)
+                else:
+                    target = (tx, ty)
+                vx, vy, done = strafe_cmd(pose, target, heading, v_max=0.10)
+                self._cmd(0.0 if done else vx, 0.0, 0.0 if done else vy)
+                return
         if (self._state == WAIT_END_QR and self._use_nav2
                 and self._end_spin_w != 0.0):
             self._cmd(0.0, self._end_spin_w)     # sweep the camera over the field
+            return
+        if (self._state == WAIT_RACK_QR and self._use_docking
+                and self._sweep_w == 0.0 and self._wait_pose is not None):
+            # slide across the approach pose instead of turning: the plate walks through
+            # the (fixed) camera cone, and the chassis heading never changes.
+            waited = self._secs() - self._state_t0 - self._sweep_delay
+            if waited > 0.0:
+                pose = self._get_pose()
+                if pose is not None:
+                    off = self._scan_strafe * math.sin(
+                        2 * math.pi * waited / (2 * self._sweep_period))
+                    target = (self._wait_pose[0], self._wait_pose[1] + off)
+                    vx, vy, done = strafe_cmd(
+                        pose, target, wrap(self._front_yaw + math.pi), v_max=0.08)
+                    if not done:
+                        self._cmd(vx, 0.0, vy)
             return
         if (self._state == WAIT_RACK_QR and self._use_nav2 and self._use_docking
                 and self._sweep_w != 0.0):
@@ -856,13 +900,13 @@ class GameManager(Node):
         if dock['kind'] == 'rack':
             self._tick_dock_rack(dock, pose)
         else:
-            v, w, done = line_cmd(
+            v, vy, done = strafe_line_cmd(
                 pose, dock['centre'], dock['heading'], dock['s_goal'],
                 v_max=dock['speed'])
             if done:
                 self._dock_finished(ok=True)
             else:
-                self._cmd(v, w)
+                self._cmd(v, 0.0, vy)
 
     def _tick_dock_rack(self, dock, pose):
         prefix = f'RACK{dock["letter"]}_'
@@ -870,14 +914,14 @@ class GameManager(Node):
         now = self._secs()
 
         if dock['phase'] == 'enter':
-            v, w, done = line_cmd(pose, dock['centre'], heading,
-                                  -self._lift_offset, v_max=self._v_line)
+            v, vy, done = strafe_line_cmd(pose, dock['centre'], heading,
+                                          -self._lift_offset, v_max=self._v_line)
             if done:
                 self.get_logger().info(
                     f'under rack {dock["letter"]} (centre from {dock["source"]})')
                 self._dock_finished(ok=True)
             else:
-                self._cmd(v, w)
+                self._cmd(v, 0.0, vy)
             return
 
         # ---- servo phase: keep the QR plate centred until it is stop_range ahead
@@ -904,8 +948,8 @@ class GameManager(Node):
             dx, dy = est[0] - cam_x, est[1] - cam_y
             fwd = dx * math.cos(pose.yaw) + dy * math.sin(pose.yaw)
             left = -dx * math.sin(pose.yaw) + dy * math.cos(pose.yaw)
-            v, w, done = servo_cmd(math.atan2(left, fwd), fwd,
-                                   self._stop_range, v_max=self._v_servo)
+            v, vy, done = strafe_servo(left, fwd, self._stop_range,
+                                       v_max=self._v_servo)
             if done:
                 dock['centre'] = rack_centre_from_plate(
                     est, self._plate_to_center, self._front_yaw)
@@ -916,7 +960,7 @@ class GameManager(Node):
                     f'plate centred; rack centre ({dock["centre"][0]:.3f}, '
                     f'{dock["centre"][1]:.3f}) from the QR')
             else:
-                self._cmd(v, w)
+                self._cmd(v, 0.0, vy)
             return
 
         # not enough QR geometry yet

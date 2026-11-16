@@ -92,3 +92,37 @@ def line_cmd(pose, c_xy, heading, s_goal, v_max=0.10, k_e=12.0, k_h=3.5, tol=0.0
         v = math.copysign(0.03, ds)
     w = clamp(-k_h * e_psi - math.copysign(1.0, v) * k_e * e, -w_max, w_max)
     return v, w, False
+
+def strafe_line_cmd(pose, c_xy, heading, s_goal, v_max=0.10, k_e=12.0, k_s=1.5,
+                    tol=0.01, vy_max=0.12):
+    """Same as :func:`line_cmd` but the chassis never rotates.
+
+    The mecanum base slides sideways to kill the lateral error instead of steering into
+    the line, so ``w`` is always 0 and the camera keeps pointing `heading`.
+    """
+    ch, sh = math.cos(heading), math.sin(heading)
+    dx, dy = pose.x - c_xy[0], pose.y - c_xy[1]
+    s = dx * ch + dy * sh
+    e = -dx * sh + dy * ch                    # lateral error, left positive
+    ds = s_goal - s
+    if abs(ds) < tol:
+        return 0.0, 0.0, True
+    vx = clamp(k_s * ds, -v_max, v_max)
+    if abs(vx) < 0.03:
+        vx = math.copysign(0.03, ds)
+    vy = -clamp(k_e * e, -vy_max, vy_max)     # e is "robot sits left of the line" 
+    return vx, vy, False
+
+
+def strafe_servo(left, fwd, stop_fwd, v_max=0.08, k=3.0, vy_max=0.10, tol=0.02):
+    """Visual servoing without rotating: slide the plate to the centre line.
+
+    left: plate offset to the robot's left [m]; fwd: camera->plate distance [m].
+    """
+    if fwd <= stop_fwd and abs(left) < tol:
+        return 0.0, 0.0, True
+    vx = min(v_max, 0.5 * max(0.0, fwd - stop_fwd) + 0.03) if fwd > stop_fwd else 0.0
+    vy = clamp(k * left, -vy_max, vy_max)     # plate on the right (left<0) -> vy<0 -> slide right
+    if vx == 0.0 and abs(vy) < 0.02:
+        return 0.0, 0.0, True
+    return vx, vy, False
