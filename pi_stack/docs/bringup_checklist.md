@@ -30,13 +30,13 @@
 
 ```bash
 sudo docker run -it --rm -v /dev:/dev -v /dev/shm:/dev/shm --privileged --net=host \
-  microros/micro-ros-agent:humble udp4 --port 8090 -v4
+  microros/micro-ros-agent:jazzy udp4 --port 8090 -v4
 ```
 
 - [ ] 另开一个终端：
 
 ```bash
-source /opt/ros/humble/setup.bash
+source /opt/ros/jazzy/setup.bash
 ros2 node list        # 期望看到 /YB_Car_Node 或 /micro_ros_... 之类
 ros2 topic hz /odom   # 期望 ~50 Hz（>= 20 才算能用）
 ```
@@ -111,6 +111,9 @@ ros2 run rviz2 rviz2                # 加 LaserScan，看墙是不是直的
 ```
 
 - [ ] 把车放在场地一角，正面离墙 1.000 m：`/scan` 正前方那束应为 1.00 ± 0.02 m。
+- [ ] **TF 检查（最容易漏）**：`ros2 run tf2_ros tf2_echo base_link lidar` 必须一直有输出。
+      这个变换由厂商 `oradar_lidar` 的 `ms200_scan.launch.py` 发布，本仓库把它从 0.18 m 改成
+      **0.093 m**（MS200 支架 + 机体实测）；没有它，`/scan` 进不了代价地图，Nav2 会"有雷达但不动"。
 - [ ] 如果左右镜像 → 雷达装反了，在 launch 里加 180° 的 yaw 修正（别改 URDF）。
 - [ ] 如果"最近的回波"永远 0.3 m → `laser_min` 设太大，见
       `pi_stack/src/robot_navigation/config/nav2_params.yaml:16,19`。

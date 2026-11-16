@@ -4,7 +4,7 @@ Cartographer tracks its own motion from the laser scans. Push the robot (or
 carry the Pi + lidar) slowly around the field, then save the map with:
 
     ros2 service call /write_state cartographer_ros_msgs/srv/WriteState \
-        "{filename: '/home/rsi-bd-11/field_map.pbstream', \
+        "{filename: '$HOME/field_map.pbstream', \
           include_unfinished_submaps: true}"
 
 and convert it to pgm/yaml with cartographer_pbstream_to_ros_map:

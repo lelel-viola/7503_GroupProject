@@ -58,6 +58,9 @@ game_manager:
     v_exit: 0.12                 # m/s while backing out of a slot
     dry_run_dock_time: 1.5
     end_scan_spin_w: 0.0         # rad/s: turn in place while waiting for END (0 = off)
+    end_scan_standoff: 0.50      # m: park this far past the END plate before reading it
+    end_scan_use_pose: true      # true = go to the fixed END stand-off, not the last drop slot
+    rack_scan_strafe: 0.16       # m: lateral sweep when the front plate is out of view
     rack_scan_sweep_w: 0.0       # rad/s: sweep +-0.5 rad if the QR is not in view (0 = off)
     rack_scan_sweep_delay: 1.0   # s without the QR before the sweep starts
     rack_scan_sweep_period: 1.5  # s per sweep leg

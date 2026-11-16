@@ -40,12 +40,15 @@ def generate_launch_description():
       ]
   )
 
-  # base_link to laser_frame tf node
+  # base_link -> lidar. The MS200 sits on the bracket that ships with the kit:
+  # 93 mm of bracket + lidar body (measured from MS200_X1_20221110.stp), so
+  # z = 0.093 m, not the vendor default 0.18 m (that value is for a taller
+  # TurtleBot-style stack). MEASURE yours before the run.
   base_link_to_laser_tf_node = Node(
     package='tf2_ros',
     executable='static_transform_publisher',
     name='base_link_to_base_laser',
-    arguments=['0','0','0.18','0','0','0','base_link','lidar']
+    arguments=['0','0','0.093','0','0','0','base_link','lidar']
   )
 
 

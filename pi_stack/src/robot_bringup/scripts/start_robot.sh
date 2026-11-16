@@ -9,8 +9,17 @@ set -euo pipefail
 
 set +u
 source /opt/ros/jazzy/setup.bash
-source /home/rsi-bd-11/lidar_ros_ws/install/setup.bash
-source /home/rsi-bd-11/camera_ws/install3/setup.bash
+# Workspaces live under $HOME: do not hardcode the account name, and say so
+# loudly when one is missing - a silent `source` failure means no lidar and
+# no camera, which looks like a Nav2 bug instead of a setup problem.
+for ws in "$HOME/lidar_ros_ws/install/setup.bash" \
+          "$HOME/camera_ws/install3/setup.bash"; do
+    if [ -f "$ws" ]; then
+        source "$ws"
+    else
+        echo "warning: $ws not found; lidar/camera will not come up" >&2
+    fi
+done
 set -u
 
 exec ros2 launch robot_bringup robot_bringup.launch.py "$@"

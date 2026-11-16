@@ -23,7 +23,7 @@
 
 ```bash
 sudo docker run -it --rm -v /dev:/dev -v /dev/shm:/dev/shm --privileged \
-  --net=host microros/micro-ros-agent:humble udp4 --port 8090 -v4
+  --net=host microros/micro-ros-agent:jazzy udp4 --port 8090 -v4
 ```
 
 仓库里两份底盘代码的分工，别搞混：

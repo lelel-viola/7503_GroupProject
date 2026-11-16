@@ -528,3 +528,72 @@ D 走正面，抬完 D 之后转 180° 一次，然后 C、A、B 全部从背面
 
 回归：`test_game_manager_sim.py` 8/8、`test_mission_mc.py` 26/26、`test_config_contract.py` ok、
 `test_field_layout.py` ok。
+
+## §16 2026-11-17 装机与交件修补（全仓审计后的一批小改）
+
+上一节都是"算法/几何"的事，这一节是把仓库从"能跑仿真"推到"能装到车上、能交件"的修补。
+每条都对应审计里发现的具体证据，没有一条改到状态机逻辑。
+
+### 16.1 家目录硬编码（会静默失败的那种）
+
+`start_robot.sh:12-13`、`start_match.sh:97-98` 原来写死 `source /home/rsi-bd-11/…`。换了用户名、
+或者别人 clone 到自己机器上，`source` 只是往 stderr 打一行然后继续，于是**没有雷达、没有相机，
+但脚本看起来一切正常**。改成循环 `$HOME/...` 并显式 warn：
+
+```bash
+for ws in "$HOME/lidar_ros_ws/install/setup.bash" "$HOME/camera_ws/install3/setup.bash"; do
+    if [ -f "$ws" ]; then source "$ws"; else echo "warning: $ws not found ..." >&2; fi
+done
+```
+
+`cartographer_mapping.launch.py:7` 与 `docs/field_day_checklist.md:53` 的 `pbstream` 路径同样改成 `$HOME`。
+唯一还留着的 `/home/rsi-bd-11` 在 `docs/rehearsal_logs/*.log` 里——那是当时的原始日志，不该改。
+
+### 16.2 发行版统一到 Jazzy
+
+`docs/setup/rsi-bd-11_ros2_setup.txt` 一直是 Jazzy（Ubuntu 24.04），但 `RUN_GUIDE.md` §7.5、
+`docs/ros_graph_check.md`、`docs/hardware.md`、`docs/bringup_checklist.md`、`tools/publish_fake_qr.py`
+里散着 Humble。现在统一 `jazzy`；`ros_graph_check.md` 顶部注明"这些命令在 WSL 的 Humble 里验证过，
+Pi 上换 jazzy 即可"，micro-ROS agent 镜像改成 `microros/micro-ros-agent:jazzy`。
+
+### 16.3 `oradar_lidar` 必须一起装进工作区
+
+`robot_bringup.launch.py:26-28,110` 会 `IncludeLaunchDescription` 厂商的 `ms200_scan.launch.py`，
+而 `RUN_GUIDE.md` 的 `rsync -a pi_stack/src/` 只搬四个包 → 新机器上 `ros2 launch robot_bringup` 直接
+`package 'oradar_lidar' not found`。补了一行：
+
+```bash
+rsync -a ros2_ws/src/oradar_ros/ ~/lidar_ros_ws/src/   # 包名 oradar_lidar
+```
+
+### 16.4 雷达 TF：0.18 → 0.093 m
+
+`base_link → lidar` 这个静态变换由厂商 launch 发（`ros2_ws/src/oradar_ros/launch/ms200_scan.launch.py`），
+原来是 `z = 0.18`（TurtleBot 那种高塔的默认值）。我们的 MS200 坐在随机附带的支架上，
+按 `MS200_X1_20221110.stp` 量是 **93 mm**，改成 0.093。`bringup_checklist.md` §4 加了
+`ros2 run tf2_ros tf2_echo base_link lidar` 这一条——没有这个变换，`/scan` 进不了代价地图，
+表现是"雷达有数据但车不动"。
+
+仍未解决（需要决策）：`models/7503car/urdf/7503car.urdf` 只有 `base_link` + 四个轮子共 5 个 link，
+没有 `laser` / `camera` / 升降面。要么补 URDF，要么继续只靠 static TF 并在文档里写死。
+
+### 16.5 交件前的数字与文件
+
+- `pi_stack/README.md:199`、`docs/field_day_checklist.md:156` 的"97 秒"改成 **109.5 秒**
+  （26 / 52 / 78 / 107 s 送达）。
+- `game_params.yaml` 补 `end_scan_standoff: 0.50`、`end_scan_use_pose: true`、`rack_scan_strafe: 0.16`
+  （节点里本来有默认值，写出来是为了现场能调）。
+- `robot_bringup/package.xml` 补 `ament_index_python`、`std_msgs`；`robot_navigation/package.xml` 补
+  `ament_index_python`（`colcon build` 之前是靠环境侥幸过的）。
+- `assets/qr_samples/` → **`assets/qr_decode_logs/`**：里面 11 张全是终端截图，不是码牌图案；
+  加了 `README.md` 说明两轮编号格式不同（`RACKA_BG82` vs `RACKA_4X6M`），并指出要真码牌图就用
+  `tools/publish_fake_qr.py` 生成。
+- `docs/setup/rsi-bd-11_ros2_setup.txt` 的 udev 规则改成
+  `sudo cp "$(ros2 pkg prefix oradar_lidar)/share/oradar_lidar/oradar.rules" …`，
+  不再假定仓库放在 `~/lidar_ros_ws/src/oradar_ros`。
+
+### 16.6 回归
+
+`test_config_contract.py` ok、`test_field_layout.py` ok、`test_game_manager_sim.py` **8/8**
+（nominal 109.5 s）、`test_mission_mc.py` **26/26**（8 seed mean 108.6 s）、`tools/preflight.py`
+离线 **9 checks 0 failed**。纯文档/脚本改动，仿真时长与顺序都没变。

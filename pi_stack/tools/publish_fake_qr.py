@@ -7,12 +7,12 @@ This is the only test that uses a real ROS 2 graph rather than the fake one in
 fake harness stubs out (QoS compatibility, message fields, cv_bridge) is exercised.
 
     # terminal 1
-    source /opt/ros/humble/setup.bash
+    source /opt/ros/jazzy/setup.bash
     cd ~/7503_GroupProject/pi_stack && export PYTHONPATH=$PWD/src/qr_scanner:$PYTHONPATH
     python3 -m qr_scanner.qr_node
 
     # terminal 2
-    source /opt/ros/humble/setup.bash
+    source /opt/ros/jazzy/setup.bash
     python3 tools/publish_fake_qr.py --text RACKA_4X6M
 
 It exits 0 when a detection arrives and prints the JSON the game manager would dock on.

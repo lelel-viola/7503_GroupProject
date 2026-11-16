@@ -13,6 +13,7 @@
 | 货架坐标、左右、二维码边长、升降方向、车宽 vs 货架腿间距 | ⚠ **估计值，必须现场核对**（第 3 节） |
 | 固件改动（超时、时间同步） | ⚠ **没编译过**，请你们编译烧录（第 4 节） |
 | 真实 Nav2 / AMCL / 雷达 / 相机 / 升降 | ⚠ 没在真机上跑过 |
+| 发行版 | **Jazzy**（Pi 5 / Ubuntu 24.04）。仿真与 `ros_graph_check.md` 是在 WSL 的 Humble 里验证的，包名与节点名一致 |
 
 ## 1. 装到树莓派
 
@@ -22,6 +23,7 @@
 ```bash
 cd ~/7503_GroupProject-main                       # 或者你们 clone 的位置
 rsync -a pi_stack/src/ ~/lidar_ros_ws/src/        # 四个包；工作区里是软链接的话直接改仓库也行
+rsync -a ros2_ws/src/oradar_ros/ ~/lidar_ros_ws/src/   # 雷达驱动（包名 oradar_lidar），robot_bringup 会 launch 它
 
 source /opt/ros/jazzy/setup.bash
 cd ~/lidar_ros_ws
@@ -190,7 +192,7 @@ ros2 topic echo /qr_detected                 # 起点前能读到 START
 装好硬件、agent 连上之后，第一件事是跑自检，而不是直接开任务：
 
 ```bash
-source /opt/ros/humble/setup.bash          # 或你装的那个发行版
+source /opt/ros/jazzy/setup.bash          # Pi 5 / Ubuntu 24.04 上装的是 Jazzy
 python3 tools/preflight.py                 # 只读：话题频率、frame、参数一致性
 python3 tools/preflight.py --move          # 会真的驱动轮子，清出 1 m 空间
 python3 tools/preflight.py --move --lateral # 再加麦轮横移方向

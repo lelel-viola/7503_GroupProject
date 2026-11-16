@@ -50,7 +50,7 @@ ros2 launch robot_navigation cartographer_mapping.launch.py
 
 ```bash
 ros2 service call /write_state cartographer_ros_msgs/srv/WriteState \
-  "{filename: '/home/rsi-bd-11/field_map.pbstream', include_unfinished_submaps: true}"
+  "{filename: '$HOME/field_map.pbstream', include_unfinished_submaps: true}"
 
 ros2 run cartographer_ros cartographer_pbstream_to_ros_map \
   -pbstream_filename=$HOME/field_map.pbstream \
@@ -153,7 +153,7 @@ ros2 launch game_manager game_manager.launch.py
 
 * 四个货架全部抬起并送达，得分 20；
 * Nav2 日志中没有规划器或控制器失败；
-* 用时低于 150 秒（桌面排练：97 秒），在 180 秒比赛限制内留出余量；
+* 用时低于 150 秒（桌面排练：109.5 秒），在 180 秒比赛限制内留出余量；
 * END 之后机器人自己停在投放区。
 
 ## 7. 时间预算

@@ -1,3 +1,5 @@
+> 这些命令在 WSL 的 **Humble** 里验证过；Pi 5 上是 `ros-jazzy-*`，把 `humble` 换成 `jazzy` 即可。
+
 # Real ROS 2 graph check for the QR pipeline
 
 `tests/sim_harness.py` stubs ROS out completely, so it cannot catch anything that only
@@ -31,7 +33,7 @@ pip3 install --user "numpy==1.26.4" "opencv-contrib-python==4.10.0.84"
 ## 2. Run the node
 
 ```bash
-source /opt/ros/humble/setup.bash
+source /opt/ros/jazzy/setup.bash
 cd ~/7503_GroupProject/pi_stack
 export PYTHONPATH=$PWD/src/qr_scanner:$PYTHONPATH
 python3 -m qr_scanner.qr_node
@@ -42,7 +44,7 @@ Expect: `listening on /camera/image_raw, publishing /qr_detected, decoding at mo
 ## 3. Feed it a frame
 
 ```bash
-source /opt/ros/humble/setup.bash
+source /opt/ros/jazzy/setup.bash
 cd ~/7503_GroupProject/pi_stack
 python3 tools/publish_fake_qr.py --text RACKA_4X6M --plate-px 60 --offset-px -30
 ```

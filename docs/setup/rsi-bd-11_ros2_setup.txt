@@ -42,7 +42,7 @@ git version 2.x.x
 第 3 段：安装雷达 udev 规则（等 Claude 通知后再执行）
 ============================================================
 
-sudo cp ~/lidar_ros_ws/src/oradar_ros/oradar.rules /etc/udev/rules.d/99-oradar.rules
+sudo cp "$(ros2 pkg prefix oradar_lidar)/share/oradar_lidar/oradar.rules" /etc/udev/rules.d/99-oradar.rules
 sudo udevadm control --reload-rules
 sudo udevadm trigger
 ls -l /dev/oradar

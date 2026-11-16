@@ -14,7 +14,7 @@ HKU 2026–27 Semester A · DASE7503 Robotics Systems Integration 组项目。
 | `chassis_firmware/` | ESP-IDF + micro-ROS 底盘固件：`cmd_vel` → 电机 PID、编码器 `odom` 回传、舵机；`src/car_ws/keyboard_teleop` 是键盘遥控节点 |
 | `ros2_ws/` | 组里旧工作区：`car_nav`（导航节点）、`my_amcl_localization`、`oradar_ros`（MS200 雷达驱动，包名 `oradar_lidar`）、`qr_camera_probe`（相机台架脚本，原 `qr_scanner`，改名避免与比赛节点同名）、`team_proj2_pkg`（URDF + 四轮控制器 + 键盘遥控）。比赛只跑 `pi_stack/` |
 | `models/7503car/` | SolidWorks 导出的 URDF 包（`urdf/`、`meshes/`、`textures/`），`display.launch` / `gazebo.launch` 可直接看车 |
-| `assets/qr_samples/` | 两轮比赛的二维码样张（first_round 5 张、second_round 6 张），用来现场调试识别 |
+| `assets/qr_decode_logs/` | 两轮比赛现场跑 `qr_scanner` 的**终端截图**（first_round 5 张、second_round 6 张），用来回溯当时的识别情况；不是码牌图案，见该目录 `README.md` |
 | `pi_stack/tests/` | 不依赖 ROS 的测试：状态机假世界仿真（8 场景）、蒙特卡洛（26 项）、货架坐标、Nav2 配置契约、二维码位姿解算、节点冒烟 |
 | `pi_stack/docs/hardware.md` | 硬件清单、板子烧的是哪版固件、odom 刻度怎么标定（来自课程材料与厂商教程） |
 | `pi_stack/docs/bringup_checklist.md` | **上真车的第一份文档**：接线 → agent → 轮子符号 → odom 标定 → 雷达/相机 → 升降 → 量 7 个数 → 建图 → 端到端，每步带命令和"不对时改哪里" |
