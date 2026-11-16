@@ -207,6 +207,7 @@ python3 tools/render_mission.py --scenario nav-refusals --out nav.mp4         # 
 python3 tools/render_mission.py --scenario lift-fault   --out lift.mp4        # 升降不响应，报警倒车
 python3 tools/render_mission.py --scenario rear-dock    --out rear.mp4        # C 的正面码不可读，绕到背面转 180°
 python3 tools/render_mission.py --scenario alphabetical --out alpha.mp4       # 按 A→B→C→D 走，和默认顺序比时间（规则不要求顺序）
+#   投放槽位按距离自动挑（FIX_NOTES §15），所以字母序只比默认慢约 6 s
 ```
 
 上面这些都把 ROS 换成假的（跑得飞快，但换不进真实 QoS、`cv_bridge`、OpenCV 编译选项）。上真车前再跑一次真图测试，两步各开一个终端：

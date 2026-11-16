@@ -299,6 +299,8 @@ class GameManager(Node):
         self._queue = []
         self._current_rack = None
         self._delivered = []
+        self._slots_used = set()   # drop slots already taken (1-based index - 1)
+        self._slot_index = None    # slot chosen for the rack being carried
         self._goal_handle = None
         self._dest_attempts = 0
         self._rack_attempts = 0
@@ -422,6 +424,8 @@ class GameManager(Node):
     def _begin_mission(self):
         self._mission_start = self.get_clock().now()
         self._delivered = []
+        self._slots_used.clear()
+        self._slot_index = None
         self._queue = list(self._rack_order)
         self._dest_attempts = 0
         self._rack_qr_cache.clear()
@@ -450,6 +454,7 @@ class GameManager(Node):
             return
         self._cmd(0.0, 0.0)
         self._current_rack = self._queue.pop(0)
+        self._slot_index = None
         self._rack_attempts = 0
         self._face_yaw = self._front_yaw
         self._dock = None
@@ -530,6 +535,13 @@ class GameManager(Node):
         self._cmd(-self._v_exit, 0.0)
 
     def _drive_to_destination(self):
+        if self._destination_points and self._slot_index is None:
+            self._slot_index = self._choose_slot()
+            if self._slot_index is not None:
+                self._slots_used.add(self._slot_index)
+                x, y, _yaw = self._destination_points[self._slot_index]
+                self.get_logger().info(
+                    f'drop slot {self._slot_index + 1} at ({x:.2f}, {y:.2f})')
         self._set_state(DRIVE_TO_DEST)
         if self._use_docking:
             self._drive_to(*self._staging_pose())
@@ -1194,10 +1206,48 @@ class GameManager(Node):
     def _now_plus(self, seconds):
         return self.get_clock().now() + Duration(seconds=seconds)
 
+    def _choose_slot(self):
+        """Pick the free drop slot nearest the robot without blocking a deeper one.
+
+        Slots that share a y are one row, and a row can only be entered from +x,
+        so the slot with the smallest x has to be filled before the ones behind
+        it.  Among the slots that are still reachable, take the one whose staging
+        pose is closest to where the robot is now - that is what stops a rack
+        from the near side being dragged across the zone to a far slot.
+        """
+        points = self._destination_points
+        if not points:
+            return None
+        pose = self._get_pose()
+        rows = {}
+        for i, (x, y, _yaw) in enumerate(points):
+            rows.setdefault(round(y, 1), []).append((x, i))
+        free = [i for i in range(len(points)) if i not in self._slots_used]
+        usable = []
+        for i in free:
+            x, y, _yaw = points[i]
+            deeper = [j for xj, j in rows[round(y, 1)] if xj < x and j not in self._slots_used]
+            if not deeper:
+                usable.append(i)
+        if not usable:
+            usable = free
+        if pose is None:
+            return usable[0]
+        stage = self._stage_distance
+        best = None
+        for i in usable:
+            x, y, _yaw = points[i]
+            dist = math.hypot(x + stage - pose.x, y - pose.y)
+            if best is None or dist < best[0]:
+                best = (dist, i)
+        return best[1]
+
     def _destination_pose(self):
         """Return (x, y, yaw) for the current delivery."""
         if self._destination_points:
-            index = len(self._delivered) % len(self._destination_points)
+            index = self._slot_index
+            if index is None:
+                index = len(self._delivered) % len(self._destination_points)
             return self._destination_points[index]
         return (self._param('destination_x'),
                 self._param('destination_y'),
