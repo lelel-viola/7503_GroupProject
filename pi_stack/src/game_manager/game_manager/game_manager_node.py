@@ -455,8 +455,12 @@ class GameManager(Node):
         self._dock = None
         self._delivery_counts = True
         self._qr_fast(True)          # read the plate early, at the faster decode rate
-        self._set_state(DRIVE_TO_RACK)
         key = self._current_rack.lower()
+        if self._param(f'rack_{key}_prefer_back') and self._go_round_back():
+            # This rack is taken from the back on purpose: skip the front approach
+            # pose entirely, the pad is usually much closer to the drop zone.
+            return
+        self._set_state(DRIVE_TO_RACK)
         self._drive_to(
             self._param(f'rack_{key}_x'),
             self._param(f'rack_{key}_y'),
@@ -887,6 +891,16 @@ class GameManager(Node):
 
     def _begin_spin_back(self):
         """After a rear dock: reverse to the pad, then turn back to the front face."""
+        nxt = self._queue[0] if self._queue else None
+        if nxt is not None and self._param(f'rack_{nxt.lower()}_prefer_back'):
+            # The next rack is taken from the back too: the base already points the
+            # right way, so there is nothing to spin.  Drive to the slot (heading +
+            # independent) and keep going.
+            self._spin_back_at_pad = False
+            self.get_logger().info(
+                f'next rack {nxt} is taken from the back as well; no spin needed')
+            self._drive_to_destination()
+            return
         pad = self._rear_pose(self._current_rack)
         self._spin_back_at_pad = False
         self.get_logger().info(
