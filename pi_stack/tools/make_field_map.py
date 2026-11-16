@@ -42,11 +42,11 @@ MAP_H = 54   # 2.70 m
 
 RACK_W = 0.14      # x extent (depth, QR face on the +x side)
 RACK_D = 0.35      # y extent (width)
-RACKS = {          # estimates - keep in sync with tools/make_game_params.py
-    'A': (1.130, 0.525),
-    'B': (1.830, 1.385),
-    'C': (1.320, 1.695),
-    'D': (1.920, 0.385),
+RACKS = {          # measured on the course drawing, keep in sync with tools/make_game_params.py
+    'A': (1.334, 0.321),
+    'B': (1.935, 1.610),
+    'C': (1.135, 1.460),
+    'D': (1.835, 0.621),
 }
 
 FREE = 254

@@ -23,7 +23,7 @@ game_manager:
     rack_scan_timeout: 15.0
     end_scan_timeout: 20.0
     lift_time: 1.5
-    rack_order: "A,B,C,D"
+    rack_order: "D,B,C,A"
     require_end_qr: true
     end_qr_stops_mission: false
     strict_rack_match: true
@@ -59,23 +59,23 @@ game_manager:
     destination_points: "0.200,0.520,3.1416; 0.200,1.480,3.1416; 0.550,0.520,3.1416; 0.550,1.480,3.1416"
 
     # Nominal rack centres (fallback for docking) and Nav2 approach poses.
-    rack_a_cx: 1.1300
-    rack_a_cy: 0.5250
-    rack_a_x: 1.5740
-    rack_a_y: 0.5250
-    rack_a_yaw: 3.1416
-    rack_b_cx: 1.8300
-    rack_b_cy: 1.3850
-    rack_b_x: 2.4240
-    rack_b_y: 1.3850
-    rack_b_yaw: 3.1416
-    rack_c_cx: 1.3200
-    rack_c_cy: 1.6950
-    rack_c_x: 1.9140
-    rack_c_y: 1.6950
-    rack_c_yaw: 3.1416
-    rack_d_cx: 1.9200
-    rack_d_cy: 0.3850
-    rack_d_x: 2.5140
-    rack_d_y: 0.3850
+    rack_d_cx: 1.8350
+    rack_d_cy: 0.6210
+    rack_d_x: 2.4290
+    rack_d_y: 0.6210
     rack_d_yaw: 3.1416
+    rack_b_cx: 1.9350
+    rack_b_cy: 1.6100
+    rack_b_x: 2.5290
+    rack_b_y: 1.6100
+    rack_b_yaw: 3.1416
+    rack_c_cx: 1.1350
+    rack_c_cy: 1.4600
+    rack_c_x: 1.7290
+    rack_c_y: 1.4600
+    rack_c_yaw: 3.1416
+    rack_a_cx: 1.3340
+    rack_a_cy: 0.3210
+    rack_a_x: 1.9280
+    rack_a_y: 0.3210
+    rack_a_yaw: 3.1416

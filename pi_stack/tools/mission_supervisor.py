@@ -105,7 +105,7 @@ class Supervisor(Node):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--rack-order', default='A,B,C,D')
+    parser.add_argument('--rack-order', default='D,B,C,A')
     parser.add_argument('--timeout', type=float, default=200.0)
     args = parser.parse_args()
 

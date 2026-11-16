@@ -35,25 +35,33 @@ FOOTPRINT = 0.16                          # half-size of the 0.32 m square Nav2 
 # ----------------------------------------------------------------- measured / estimated data
 # Rack centres (x, y) in metres.  ESTIMATES from the course drawing + Game Field Map +
 # demo video.  >>> MEASURE THEM ON THE REAL FIELD <<<
+# Measured on the course drawing "QR Code and Gamefield.pdf" (page 2, plotted at
+# 420 dpi and calibrated against the 3020 x 2000 field box and the 800 x 1400
+# destination zone, both of which read back to within 15 mm).  The previous values
+# in this file were a y-mirrored reading of the same drawing, i.e. every rack was
+# 0.2-0.25 m off in y; see docs/FIX_NOTES.md, 2026-11-17.
 RACK_CENTRES = {
-    'A': (1.130, 0.525),
-    'B': (1.830, 1.385),
-    'C': (1.320, 1.695),
-    'D': (1.920, 0.385),
+    'A': (1.334, 0.321),     # far side, robot's left
+    'B': (1.935, 1.610),     # START side, robot's right
+    'C': (1.135, 1.460),     # far side, robot's right
+    'D': (1.835, 0.621),     # START side, robot's left
 }
 RACK_DEPTH = 0.14        # x extent (the QR face is on the +x side, towards START)
 RACK_WIDTH = 0.35        # y extent, legs included
 PLATE_TO_CENTER = 0.074  # QR plate (front face) -> rack centre  (depth / 2 + plate thickness)
 CAMERA_FORWARD = 0.12    # camera x offset from base_link (robot_bringup camera_x)
-# Camera -> plate distance at the Nav2 goal.  A is approached closer because rack D (picked
-# last) stands in its lane only ~0.7 m away; B, C, D are picked after their neighbours left.
-APPROACH_RANGE = {'A': 0.25, 'B': 0.40, 'C': 0.40, 'D': 0.40}
+# Camera -> plate distance at the Nav2 goal.  A single value for every rack: with the
+# corrected centres no approach pose needs to stop closer (see the clearance table).
+APPROACH_RANGE = {'A': 0.40, 'B': 0.40, 'C': 0.40, 'D': 0.40}
 APPROACH_DY = {'A': 0.0, 'B': 0.0, 'C': 0.0, 'D': 0.0}           # optional sidestep per rack
 STOP_RANGE = 0.30        # visual servo stops when the plate is this far ahead of the camera
 STAGE_DISTANCE = 0.35
-# Drop centres, filled in this order (A, B, C, D).  Rack footprint stays inside the zone.
+# Drop centres, filled in this order.  Rack footprint stays inside the zone.
 SLOTS = [(0.20, 0.52), (0.20, 1.48), (0.55, 0.52), (0.55, 1.48)]
-ORDER = ['A', 'B', 'C', 'D']
+# A and D are only 0.5 m apart in x and their 0.35 m wide frames overlap in y, so A is
+# approached last: while D still stands, the 0.32 m robot square does not fit in the
+# 0.36 m gap between the two racks (it overlaps D's near corner by 35 mm).
+ORDER = ['D', 'B', 'C', 'A']
 
 
 def rack_box(cx, cy):
@@ -152,7 +160,7 @@ def write_yaml(path, centres, d):
     w('    rack_scan_timeout: 15.0')
     w('    end_scan_timeout: 20.0')
     w('    lift_time: 1.5')
-    w('    rack_order: "A,B,C,D"')
+    w(f'    rack_order: "{",".join(ORDER)}"')
     w('    require_end_qr: true')
     w('    end_qr_stops_mission: false')
     w('    strict_rack_match: true')
