@@ -177,6 +177,15 @@ python3 tests/test_nodes_smoke.py          # qr_node / odom_to_tf / lift_bridge 
 python3 tools/make_game_params.py --check  # 只检查布局的碰撞间隙
 ```
 
+想把任务跑成能放进报告的录像（需要 `ffmpeg` 和 Pillow，画面 3 倍速）：
+
+```bash
+python3 tools/render_mission.py --scenario nominal      --out nominal.mp4
+python3 tools/render_mission.py --scenario slow-0.7x    --out slow.mp4        # 车速 0.7 倍，看时间余量
+python3 tools/render_mission.py --scenario nav-refusals --out nav.mp4         # Nav2 连拒三次
+python3 tools/render_mission.py --scenario lift-fault   --out lift.mp4        # 升降不响应，报警倒车
+```
+
 上面这些都把 ROS 换成假的（跑得飞快，但换不进真实 QoS、`cv_bridge`、OpenCV 编译选项）。上真车前再跑一次真图测试，两步各开一个终端：
 
 ```bash
