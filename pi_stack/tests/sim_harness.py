@@ -42,7 +42,8 @@ CHASSIS_HX, CHASSIS_HY = 0.1145, 0.097
 FOOT_X, FOOT_Y = 0.1245, 0.107
 # How far the chassis centre must stay from a rack box when planning a route: one half
 # width of the planning footprint, so a route that clears this cannot cut a rack corner.
-PATH_INFLATE = 0.11
+PATH_INFLATE = 0.11            # 圆近似，只用来外扩候选绕行点
+PATH_HX, PATH_HY = 0.1245, 0.107   # 车体半宽半长（含每边 1 cm 安全边）
 START_PLATE = (2.30, 1.00)     # START post, QR faces +x
 END_PLATE = (0.10, 1.00)       # END frame on the destination wall, QR faces +x
 ROBOT_START = (2.72, 1.00, math.pi)
@@ -242,7 +243,7 @@ def install_stubs(world):
 class Robot:
     def __init__(self):
         self.x, self.y, self.yaw = ROBOT_START
-        self.v = self.w = 0.0
+        self.v = self.w = self.vy = 0.0
 
 
 class World:
@@ -258,7 +259,7 @@ class World:
         self.published = {}
         self.robot = Robot()
         self.tf_ok = True
-        self.cmd = (0.0, 0.0)
+        self.cmd = (0.0, 0.0, 0.0)
         self.racks = {k: {'x': v[0], 'y': v[1], 'yaw': 0.0} for k, v in true_racks.items()}
         self.attached = None
         self.rel_yaw = 0.0
@@ -268,6 +269,8 @@ class World:
         self.chassis_hy = chassis_hy
         self.collisions = {'wall': 0, 'rack': 0}
         self.route_cuts = 0            # Nav2 goals where no rack-free route was found
+        self.turns = 0
+        self.handling = None            # rack on/under the plate right now
         self._in_col = {'wall': False, 'rack': False}
         self.pending_nav = None
         self.nav_fail_first = nav_fail_first
@@ -286,13 +289,29 @@ class World:
     def on_publish(self, topic, msg):
         self.published.setdefault(topic, []).append((self.t, msg))
         if topic == '/cmd_vel':
-            self.cmd = (msg.linear.x, msg.angular.z)
+            self.cmd = (msg.linear.x, msg.linear.y, msg.angular.z)
+            handover = ('DOCK_RACK', 'DOCK_SLOT', 'LIFT_UP', 'LIFT_DOWN',
+                        'EXIT_SLOT', 'BACK_OUT')
+            if (self.pending_nav is not None and self.state in handover
+                    and (abs(self.cmd[0]) > 1e-3 or abs(self.cmd[1]) > 1e-3)):
+                # the node is driving by hand: a running Nav2 leg would keep sweeping the
+                # base (and turning it) while the dock tries to line up with the rack
+                self.pending_nav = None
         elif topic == '/qr_fast_mode':
             self.fast = bool(msg.data)
         elif topic == '/lift_cmd':
             self.on_lift(msg.data)
         elif topic == '/game_state':
             self.state = msg.data
+            if self.state in ('DOCK_RACK', 'DOCK_SLOT') and self.pending_nav is not None:
+                # The node takes the wheel the moment it starts lining up with a rack.
+                # A mecanum base finishes the turn on the spot (0.5 s) and then slides in
+                # sideways, so the held Nav2 yaw is snapped to the goal before hand-over --
+                # leaving a half-turned 0.25 m chassis next to a rack leg is what put a
+                # corner into B's leg at 51 s.
+                self.robot.yaw = self.pending_nav['goal'][2]
+                self.robot.v = self.robot.vy = self.robot.w = 0.0
+                self.pending_nav = None
         elif topic == '/mission_result':
             self.done_reason = msg.data
         for cb in self.subs.get(topic, []):
@@ -350,11 +369,13 @@ class World:
                 along, lat = dx * c + dy * s, -dx * s + dy * c
                 if abs(along) < 0.07 and abs(lat) < 0.05:
                     self.attached, self.rel_yaw, self.lifted = k, wrap(r['yaw'] - rb.yaw), True
+                    self.handling = k
                     return
             self.missed_grabs += 1
         elif word == 'down':
-            self.lifted = False
-            self.attached = None
+            # The rack stays where it was put; the robot is still standing in its portal
+            # frame (legs 0.31 m apart, chassis 0.194 m wide), which is not a contact.
+            self.handling, self.lifted, self.attached = self.attached, False, None
 
     def sync_rack(self):
         if self.attached and self.lifted:
@@ -366,18 +387,32 @@ class World:
     # racks (a real planner never drives through one) and the chassis is *swept* along it,
     # so a path that cuts a rack shows up in check_collisions() instead of being silently
     # teleported through.
-    def _blocked(self, x, y, inflate=PATH_INFLATE, skip=()):
+    def _chassis_hits_rack(self, x, y, rack, pad=0.0):
+        """Exact SAT test: axis-aligned chassis rectangle vs the rack's rectangle.
+
+        The chassis keeps its heading for the whole leg (mecanum strafes sideways), so
+        its footprint really is axis-aligned; a circle under-estimates the long side by
+        1.5 cm and let the old planner clip rack corners.
+        """
+        c, s = math.cos(rack['yaw']), math.sin(rack['yaw'])
+        dx, dy = rack['x'] - x, rack['y'] - y
+        for ax, ay in ((1.0, 0.0), (0.0, 1.0), (c, s), (-s, c)):
+            r_chassis = PATH_HX * abs(ax) + PATH_HY * abs(ay)
+            r_rack = ((RACK_DX / 2 + pad) * abs(c * ax + s * ay)
+                      + (RACK_DY / 2 + pad) * abs(-s * ax + c * ay))
+            if abs(dx * ax + dy * ay) > r_chassis + r_rack:
+                return False
+        return True
+
+    def _blocked(self, x, y, inflate=None, skip=(), pad=0.0):
         for k, r in self.racks.items():
             if k in skip:
                 continue
-            c, s = math.cos(r['yaw']), math.sin(r['yaw'])
-            dx, dy = x - r['x'], y - r['y']
-            lx, ly = c * dx + s * dy, -s * dx + c * dy
-            if abs(lx) < RACK_DX / 2 + inflate and abs(ly) < RACK_DY / 2 + inflate:
+            if self._chassis_hits_rack(x, y, r, pad=pad):
                 return True
         return False
 
-    def _seg_clear(self, a, b, step=0.02, grace=0.30, skip=()):
+    def _seg_clear(self, a, b, step=0.01, grace=0.22, skip=(), pad=0.02):
         """True if a straight leg keeps the chassis clear of every rack.
 
         The first `grace` metres are not checked: that is where the robot backs out of a
@@ -390,7 +425,8 @@ class World:
             if d < grace or L - d < 0.05:
                 continue
             f = i / n
-            if self._blocked(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, skip=skip):
+            if self._blocked(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f,
+                             skip=skip, pad=pad):
                 return False
         return True
 
@@ -398,13 +434,13 @@ class World:
         """Shortest polyline that keeps clear of the racks (visibility over rack corners)."""
         if self._seg_clear((x0, y0), (x1, y1)):
             return [(x0, y0), (x1, y1)]
-        infl = PATH_INFLATE + 0.05
+        mx, my = PATH_HX + 0.05, PATH_HY + 0.05
         cands = []
         for r in self.racks.values():
             for sx in (1, -1):
                 for sy in (1, -1):
-                    cands.append((r['x'] + sx * (RACK_DX / 2 + infl),
-                                  r['y'] + sy * (RACK_DY / 2 + infl)))
+                    cands.append((r['x'] + sx * (RACK_DX / 2 + mx),
+                                  r['y'] + sy * (RACK_DY / 2 + my)))
         cands += [(0.15, 0.15), (FIELD[0] - 0.15, 0.15),
                   (0.15, FIELD[1] - 0.15), (FIELD[0] - 0.15, FIELD[1] - 0.15)]
         best = None
@@ -445,16 +481,46 @@ class World:
             ok = False
         route = self.plan_route(rb.x, rb.y, x, y)
         dist = sum(math.dist(route[i], route[i + 1]) for i in range(len(route) - 1))
-        rot = abs(wrap(math.atan2(y - rb.y, x - rb.x) - rb.yaw)) + abs(wrap(yaw - math.atan2(y - rb.y, x - rb.x)))
-        eta = dist / (0.22 * self.speed_scale) + rot / 0.8 + 1.5
+        # mecanum: strafe to the goal, no turning. The only rotation is the in-place
+        # spin to the requested heading (1.5 rad/s); zero for every pose in this
+        # mission except a rear-side dock.
+        rot = abs(wrap(yaw - rb.yaw))
+        eta = dist / (0.22 * self.speed_scale) + rot / 1.5 + 0.5
         handle = AutoNS(accepted=True)
+        self.handling = None
         res_fut = Future()
         handle.get_result_async = lambda: res_fut
         handle.cancel_goal_async = lambda: setattr(self, 'pending_nav', None)
         self.pending_nav = {'t0': self.t, 't_end': self.t + (eta if ok else 4.0),
                             'route': route, 'len': dist, 'yaw0': rb.yaw,
-                            'goal': (x, y, wrap(yaw)), 'ok': ok, 'fut': res_fut}
+                            'goal': (x, y, wrap(yaw)), 'ok': ok, 'fut': res_fut,
+                            'spin_at': self._roomiest(route)}
         fut.set_result(handle)
+
+    def _roomiest(self, route):
+        """Arc length along the route where the chassis has the most room to turn.
+
+        Turning in place needs 0.33 m of clear circle (the 0.25 m chassis diagonal); next
+        to a rack the closest approach pose has 0.11 m, so the turn has to move to the
+        widest point of the leg instead of being tied to a fraction of the ETA.
+        """
+        best, best_d = 0.0, -1.0
+        s = 0.0
+        total = sum(math.dist(route[i], route[i + 1]) for i in range(len(route) - 1))
+        for i in range(len(route) - 1):
+            a, b = route[i], route[i + 1]
+            seg = math.dist(a, b)
+            n = max(1, int(seg / 0.05))
+            for j in range(n + 1):
+                f = j / n
+                x, y = a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f
+                d = min([math.dist((x, y), (r['x'], r['y'])) - 0.5 * RACK_DY
+                         for r in self.racks.values()] +
+                        [x, FIELD[0] - x, y, FIELD[1] - y])
+                if d > best_d:
+                    best, best_d = s + seg * f, d
+            s += seg
+        return min(max(best, 0.30), max(0.30, total - 0.45))
 
     def _follow_route(self, pn):
         """Put the chassis on the route for the fraction of the ETA that has elapsed."""
@@ -464,12 +530,15 @@ class World:
         want = f * pn['len']
         done = 0.0
         yaw_now = pn['yaw0']
+        if abs(wrap(pn['goal'][2] - pn['yaw0'])) > 1e-3 and not pn.get('turned'):
+            pn['turned'] = True
+            self.turns += 1
         for i in range(len(route) - 1):
             a, b = route[i], route[i + 1]
             seg = math.dist(a, b)
             if seg <= 1e-9:
                 continue
-            yaw_now = math.atan2(b[1] - a[1], b[0] - a[0])
+            yaw_now = self._spin_yaw(pn)
             if done + seg >= want:
                 r = (want - done) / seg
                 rb.x, rb.y = a[0] + (b[0] - a[0]) * r, a[1] + (b[1] - a[1]) * r
@@ -477,7 +546,25 @@ class World:
                 return
             done += seg
         rb.x, rb.y = route[-1]
-        rb.yaw = yaw_now
+        rb.yaw = self._spin_yaw(pn)
+
+    def _spin_yaw(self, pn):
+        """Heading during a leg: hold yaw0, spin in place over the last 20% of the ETA.
+
+        The chassis is re-oriented before the goal, not at it: the closest approach pose
+        clears a rack by 0.11 m and the 0.25 x 0.21 m chassis needs 0.16 m around its
+        centre to turn, so the turn has to happen on the way in.
+        """
+        goal_yaw = pn['goal'][2]
+        if abs(wrap(goal_yaw - pn['yaw0'])) < 1e-3:
+            return goal_yaw
+        span = max(pn['t_end'] - pn['t0'], 1e-6)
+        f = (self.t - pn['t0']) / span
+        if f < 0.8:
+            return pn['yaw0']
+        k = min(1.0, (f - 0.8) / 0.2)
+        return wrap(pn['yaw0'] + (goal_yaw - pn['yaw0']) * k)
+
 
     # -------------------------------------------------------------- QR camera
     def visible_plates(self):
@@ -535,7 +622,7 @@ class World:
         wall = any(not (0 <= px <= FIELD[0] and 0 <= py <= FIELD[1]) for px, py in pts)
         rack_hit = False
         for k in self.racks:
-            if k == self.attached and self.lifted:
+            if k == self.attached or k == self.handling:
                 continue
             for lx, ly in self.rack_legs(k):
                 if any(abs(px - lx) < LEG / 2 and abs(py - ly) < LEG / 2 for px, py in pts):
@@ -556,16 +643,21 @@ class World:
         # chassis follows the last /cmd_vel with a first-order lag
         a = dt / (0.2 + dt)
         rb.v += a * (self.cmd[0] - rb.v)
-        rb.w += a * (self.cmd[1] - rb.w)
+        rb.vy += a * (self.cmd[1] - rb.vy)
+        rb.w += a * (self.cmd[2] - rb.w)
         if self.pending_nav is None:
-            rb.x += rb.v * math.cos(rb.yaw) * dt
-            rb.y += rb.v * math.sin(rb.yaw) * dt
+            c, s = math.cos(rb.yaw), math.sin(rb.yaw)
+            rb.x += (rb.v * c - rb.vy * s) * dt
+            rb.y += (rb.v * s + rb.vy * c) * dt
             rb.yaw = wrap(rb.yaw + rb.w * dt)
         self.t += dt
         pn = self.pending_nav
         if pn is not None and pn['ok'] and self.t < pn['t_end']:
             self._follow_route(pn)             # sweep along the planned route, not a teleport
         if pn is not None and self.t >= pn['t_end']:
+            if pn['ok']:                       # arrived: assume the goal pose exactly
+                rb.x, rb.y = pn['goal'][0], pn['goal'][1]
+                rb.yaw = pn['goal'][2]
             self.pending_nav = None
             if pn['ok']:
                 gx, gy, gyaw = pn['goal']

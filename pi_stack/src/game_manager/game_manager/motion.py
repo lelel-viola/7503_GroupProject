@@ -40,6 +40,24 @@ def rack_centre_from_plate(plate_xy, plate_to_center, front_yaw):
             plate_xy[1] - plate_to_center * math.sin(front_yaw))
 
 
+def strafe_cmd(pose, target, heading, v_max=0.10, k=4.0, tol=0.015, vy_max=0.12):
+    """Holonomic move to a point with the heading held.
+
+    A mecanum base slides sideways; steering with omega instead would swing the chassis
+    and cost a rotation the mission does not need (every pose in this mission faces -x).
+    Returns (vx, vy, done) in the body frame.
+    """
+    ch, sh = math.cos(heading), math.sin(heading)
+    dx, dy = target[0] - pose.x, target[1] - pose.y
+    along = dx * ch + dy * sh          # forward error
+    left = -dx * sh + dy * ch          # left error (body +y)
+    if math.hypot(along, left) < tol:
+        return 0.0, 0.0, True
+    vx = clamp(k * along, -v_max, v_max)
+    vy = clamp(k * left, -vy_max, vy_max)
+    return vx, vy, False
+
+
 def servo_cmd(bearing, fwd, stop_fwd, v_max=0.08, k_ang=2.0, w_max=0.6):
     """Visual servoing on a QR plate.
 

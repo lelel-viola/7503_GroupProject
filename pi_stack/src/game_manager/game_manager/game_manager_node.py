@@ -513,6 +513,18 @@ class GameManager(Node):
         self._dest_attempts = 0
         self._next_rack()
 
+    def _hand_over(self):
+        """Stop Nav2 before driving the chassis by hand.
+
+        From DOCK_* on, the node publishes its own /cmd_vel (strafe under the plate).  A
+        goal that is still active keeps commanding the base at the same time -- two
+        publishers fighting over one chassis, which is exactly how a dock ends up 30 deg
+        off and puts a corner into a rack leg.
+        """
+        if self._goal_handle is not None:
+            self._goal_handle.cancel_goal_async()
+            self._goal_handle = None
+
     def _finish(self, reason):
         if self._state == DONE:
             return
@@ -705,9 +717,13 @@ class GameManager(Node):
 
     # -------------------------------------------------------------- docking
 
-    def _cmd(self, v, w):
+    def _cmd(self, v, w, vy=0.0):
         msg = Twist()
         msg.linear.x = float(v)
+        # Mecanum base: linear.y slides the chassis sideways without turning.  The
+        # firmware (motor_control_XYR/mecanum_cmd_vel) reads x/y/z, so leaving it at 0
+        # throws away the only reason to have four mecanum wheels.
+        msg.linear.y = float(vy)
         msg.angular.z = float(w)
         self._cmd_pub.publish(msg)
 
@@ -739,6 +755,7 @@ class GameManager(Node):
         return self.get_clock().now().nanoseconds / 1e9
 
     def _begin_dock(self, kind):
+        self._hand_over()
         self._deadline = self._now_plus(self._dock_timeout)
         self._arrive_at = None
         if not self._use_nav2 or self._tf_buffer is None:
@@ -750,6 +767,7 @@ class GameManager(Node):
 
     def _start_dock_rack(self):
         letter = self._current_rack
+        self._hand_over()
         self._set_state(DOCK_RACK)
         if not self._begin_dock('rack'):
             return
