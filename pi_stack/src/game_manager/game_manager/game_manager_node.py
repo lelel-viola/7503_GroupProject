@@ -62,7 +62,8 @@ WAIT_START = 'WAIT_START'
 DRIVE_TO_RACK = 'DRIVE_TO_RACK'
 WAIT_RACK_QR = 'WAIT_RACK_QR'
 DRIVE_TO_REAR_PAD = 'DRIVE_TO_REAR_PAD'   # go round the rack to its back face
-SPIN_REAR = 'SPIN_REAR'                   # the ONLY place the chassis turns
+SPIN_REAR = 'SPIN_REAR'                   # turn to the back face for a rear dock
+SPIN_BACK = 'SPIN_BACK'                   # turn back to the front face afterwards
 DOCK_RACK = 'DOCK_RACK'
 LIFT_UP = 'LIFT_UP'
 DRIVE_TO_DEST = 'DRIVE_TO_DEST'
@@ -215,6 +216,7 @@ class GameManager(Node):
         self._use_docking = bool(self.get_parameter('use_docking').value)
         self._front_yaw = self._param('rack_front_yaw')
         self._face_yaw = self._front_yaw     # face being docked to (flips at the back)
+        self._spin_back_at_pad = False      # SPIN_BACK: reached the pad, may turn
         self._rear_enabled = self._param('rear_dock_enabled')
         self._spin_w = self._param('spin_w')
         self._spin_tol = self._param('spin_tol')
@@ -296,6 +298,7 @@ class GameManager(Node):
         self._goal_handle = None
         self._dest_attempts = 0
         self._rack_attempts = 0
+        self._rack_backed_off = False
         self._rack_qr_cache = {}  # letter -> (payload, clock ns)
         self._dock = None         # active docking motion (dict) or None
         self._delivery_counts = True
@@ -679,9 +682,31 @@ class GameManager(Node):
                     self._param(f'rack_{key}_x'),
                     self._param(f'rack_{key}_y'),
                     self._param(f'rack_{key}_yaw'))
-            else:
+            elif not self._rack_backed_off:
+                # Every retry at the nominal pose failed: the usual reason is a
+                # goal that landed inside the rack (rack a few centimetres off
+                # the drawing) or a pose the planner cannot reach.  Spend one
+                # more attempt 0.30 m further out before skipping the rack.
+                key = self._current_rack.lower()
+                yaw = self._param(f'rack_{key}_yaw')
+                # the approach heading points AT the rack, so "further out" is
+                # minus the heading vector
+                x = self._param(f'rack_{key}_x') - 0.30 * math.cos(yaw)
+                y = self._param(f'rack_{key}_y') - 0.30 * math.sin(yaw)
+                self._rack_backed_off = True
                 self.get_logger().warn(
-                    f'giving up on rack {self._current_rack} after '
+                    f'retrying rack {self._current_rack} from 0.30 m further '
+                    f'out ({x:.2f}, {y:.2f})')
+                self._drive_to(x, y, yaw)
+            else:
+                letter = self._current_rack
+                if letter not in self._rear_tried and self._go_round_back():
+                    self.get_logger().warn(
+                        f'cannot reach the front of rack {letter}; trying the '
+                        f'back face instead of skipping it')
+                    return
+                self.get_logger().warn(
+                    f'giving up on rack {letter} after '
                     f'{self._rack_attempts} attempts')
                 self._next_rack()
         elif self._state == DRIVE_TO_DEST:
@@ -752,12 +777,42 @@ class GameManager(Node):
                 self._deadline = self._now_plus(self._rack_scan_timeout)
             else:
                 self._cmd(0.0, math.copysign(min(self._spin_w, 2.0 * abs(err)), err))
+        elif self._state == SPIN_BACK:
+            pose = self._get_pose()
+            if pose is None:
+                return
+            pad = self._rear_pose(self._current_rack)
+            if pad is not None and not self._spin_back_at_pad:
+                cmd = strafe_cmd(pose, (pad[0], pad[1]), pose.yaw,
+                                 v_max=self._v_servo)
+                if cmd[2]:
+                    self._spin_back_at_pad = True
+                    self._cmd(0.0, 0.0)
+                else:
+                    self._cmd(cmd[0], 0.0, cmd[1])
+                return
+            err = wrap(self._front_yaw + math.pi - pose.yaw)
+            if abs(err) < self._spin_tol:
+                self._cmd(0.0, 0.0)
+                self._face_yaw = self._front_yaw
+                self.get_logger().info(
+                    f'back to the front heading (yaw {pose.yaw:+.2f}); driving to '
+                    f'the destination')
+                self._drive_to_destination()
+            else:
+                self._cmd(0.0, math.copysign(min(self._spin_w, 2.0 * abs(err)), err))
         elif self._state in (LIFT_UP, LIFT_DOWN):
             if not self._lift_ack_ok(now):
                 return
             if now >= self._deadline:
                 if self._state == LIFT_UP:
-                    self._drive_to_destination()
+                    if abs(wrap(self._face_yaw - self._front_yaw)) > 0.25:
+                        # Docked from the back: the chassis now points the wrong
+                        # way for every later front plate (and for the END
+                        # plate), so turn it back once we are clear of the rack.
+                        self._begin_spin_back()
+                    else:
+                        self._drive_to_destination()
                 elif self._use_docking and self._delivery_counts:
                     self._start_exit_slot()
                 else:
@@ -820,6 +875,17 @@ class GameManager(Node):
             return False
         self._dock = {'kind': kind, 't0': self._secs(), 'no_pose_since': None}
         return True
+
+    def _begin_spin_back(self):
+        """After a rear dock: reverse to the pad, then turn back to the front face."""
+        pad = self._rear_pose(self._current_rack)
+        self._spin_back_at_pad = False
+        self.get_logger().info(
+            'docked from the back; reversing to the pad and turning back '
+            f'to the front face ({self._front_yaw:+.2f})')
+        if pad is None:
+            self._spin_back_at_pad = True     # nothing to reverse to; turn here
+        self._set_state(SPIN_BACK)
 
     def _rear_pose(self, letter):
         """Pad behind the rack where a 180 deg spin is safe (from game_params)."""

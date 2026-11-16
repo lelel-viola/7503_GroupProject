@@ -271,7 +271,7 @@ class World:
         self.qr_geometry = qr_geometry
         # (rack, 'front'|'rear') plates that are missing/damaged: forces a rear dock
         self.blind = set(blind or ())
-        self.spin_states = ('SPIN_REAR', 'SPIN_END')
+        self.spin_states = ('SPIN_REAR', 'SPIN_BACK', 'SPIN_END')
         self.state = 'WAIT_START'
         self.chassis_hy = chassis_hy
         self.collisions = {'wall': 0, 'rack': 0}
@@ -457,40 +457,65 @@ class World:
         return True
 
     def plan_route(self, x0, y0, x1, y1):
-        """Shortest polyline that keeps clear of the racks (visibility over rack corners)."""
+        """Shortest rack-free polyline: Dijkstra over the visibility graph of the racks.
+
+        Nodes are the four corners of every rack "grown" by the chassis half-extent plus
+        the path pad (with a carried rack that box is 0.35 m long, so the graph grows by
+        itself), plus the field corners.  With the base held at yaw 0/pi the grown shape
+        really is an axis-aligned rectangle, so these corners are the exact vertices and
+        the shortest path is a corner-to-corner polyline.
+        """
         if self._seg_clear((x0, y0), (x1, y1)):
             return [(x0, y0), (x1, y1)]
         mx, my = PATH_HX + 0.05, PATH_HY + 0.05
-        cands = []
+        nodes = [(x0, y0), (x1, y1)]
         for r in self.racks.values():
             for sx in (1, -1):
                 for sy in (1, -1):
-                    cands.append((r['x'] + sx * (RACK_DX / 2 + mx),
+                    nodes.append((r['x'] + sx * (RACK_DX / 2 + mx),
                                   r['y'] + sy * (RACK_DY / 2 + my)))
-        cands += [(0.15, 0.15), (FIELD[0] - 0.15, 0.15),
+        nodes += [(0.15, 0.15), (FIELD[0] - 0.15, 0.15),
                   (0.15, FIELD[1] - 0.15), (FIELD[0] - 0.15, FIELD[1] - 0.15)]
-        best = None
-        for w in cands:
-            if self._seg_clear((x0, y0), w) and self._seg_clear(w, (x1, y1)):
-                L = math.dist((x0, y0), w) + math.dist(w, (x1, y1))
-                if best is None or L < best[0]:
-                    best = (L, [w])
-        if best is None:                                   # go via two corners
-            for w1 in cands:
-                if not self._seg_clear((x0, y0), w1):
+
+        cache = {}
+
+        def clear(a, b):
+            key = (round(a[0], 3), round(a[1], 3), round(b[0], 3), round(b[1], 3))
+            if key not in cache:
+                cache[key] = self._seg_clear(a, b)
+            return cache[key]
+
+        n = len(nodes)
+        dist = [float('inf')] * n
+        prev = [-1] * n
+        dist[0] = 0.0
+        done = [False] * n
+        for _ in range(n):
+            u = min((i for i in range(n) if not done[i]), key=lambda i: dist[i], default=-1)
+            if u < 0 or dist[u] == float('inf'):
+                break
+            if u == 1:
+                break
+            done[u] = True
+            for v in range(n):
+                if done[v] or v == u:
                     continue
-                for w2 in cands:
-                    if math.dist(w1, w2) > 2.6:
-                        continue
-                    if self._seg_clear(w1, w2) and self._seg_clear(w2, (x1, y1)):
-                        L = (math.dist((x0, y0), w1) + math.dist(w1, w2)
-                             + math.dist(w2, (x1, y1)))
-                        if best is None or L < best[0]:
-                            best = (L, [w1, w2])
-        if best is None:
+                w = math.dist(nodes[u], nodes[v])
+                if dist[u] + w >= dist[v]:
+                    continue
+                if clear(nodes[u], nodes[v]):
+                    dist[v] = dist[u] + w
+                    prev[v] = u
+        if dist[1] == float('inf'):
             self.route_cuts += 1
             return [(x0, y0), (x1, y1)]                    # give up: straight line, as before
-        return [(x0, y0)] + best[1] + [(x1, y1)]
+        path = []
+        i = 1
+        while i != -1:
+            path.append(nodes[i])
+            i = prev[i]
+        path.reverse()
+        return path
 
     # -------------------------------------------------------------- Nav2
     def on_nav_goal(self, goal, fut):

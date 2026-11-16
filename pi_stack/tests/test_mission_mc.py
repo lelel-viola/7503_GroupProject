@@ -102,8 +102,10 @@ def main():
           len(w2.racks_in_zone()) == 4,
           f'{len(w2.racks_in_zone())} racks, {w2.t:.1f}s, score {score(w2)}')
     w3 = run(seed=1, nav_fail_n=3)
-    check('three refusals cost exactly one rack, the rest still runs',
-          len(w3.racks_in_zone()) == 3 and w3.state == 'DONE' and w3.t < LIMIT,
+    # Three refusals used to cost the first rack; the "0.30 m further out" and
+    # "go round the back" fallbacks now absorb them, so a full score is expected.
+    check('three refusals are absorbed as well',
+          len(w3.racks_in_zone()) == 4 and w3.state == 'DONE' and w3.t < LIMIT,
           f'{len(w3.racks_in_zone())} racks, {w3.t:.1f}s, score {score(w3)}')
 
     # ---------------------------------------------------------------- 4 no pose

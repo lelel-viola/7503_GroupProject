@@ -52,7 +52,7 @@ PLATE_TO_CENTER = 0.074  # QR plate (front face) -> rack centre  (depth / 2 + pl
 CAMERA_FORWARD = 0.12    # camera x offset from base_link (robot_bringup camera_x)
 # Camera -> plate distance at the Nav2 goal.  A single value for every rack: with the
 # corrected centres no approach pose needs to stop closer (see the clearance table).
-APPROACH_RANGE = {'A': 0.40, 'B': 0.40, 'C': 0.40, 'D': 0.40}
+APPROACH_RANGE = {'A': 0.30, 'B': 0.30, 'C': 0.30, 'D': 0.30}
 APPROACH_DY = {'A': 0.0, 'B': 0.0, 'C': 0.0, 'D': 0.0}           # optional sidestep per rack
 STOP_RANGE = 0.30        # visual servo stops when the plate is this far ahead of the camera
 # Rear docking: both faces of a rack carry the same plate, so a rack whose front face is
@@ -68,8 +68,8 @@ SLOTS = [(0.20, 0.52), (0.20, 1.48), (0.55, 0.52), (0.55, 1.48)]
 # `tools/order_study.py --seeds 5` puts D-B-A-C at 149.1 s against 161.1 s for
 # D-B-C-A (the order that looked necessary while the 0.32 m box was still in use -
 # that box, not the real robot, overlapped D's near corner at A's approach pose).
-# D-C-A-B is as quick but grazes a rack leg in 3 of 5 seeds.
-ORDER = ['D', 'B', 'A', 'C']
+# D-C-A-B is the quickest of the 24 (tools/order_study.py) and keeps clear of the legs.
+ORDER = ['D', 'C', 'A', 'B']
 
 
 def rack_box(cx, cy):

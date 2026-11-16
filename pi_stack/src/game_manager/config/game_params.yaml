@@ -30,7 +30,7 @@ game_manager:
     lift_retries: 2
     # Nav2 refusals to ride out per leg before dropping that rack.
     nav_retries: 2
-    rack_order: "D,B,A,C"
+    rack_order: "D,C,A,B"
     require_end_qr: true
     end_qr_stops_mission: false
     strict_rack_match: true
@@ -68,37 +68,37 @@ game_manager:
     # Nominal rack centres (fallback for docking) and Nav2 approach poses.
     rack_d_cx: 1.8350
     rack_d_cy: 0.6210
-    rack_d_x: 2.4290
+    rack_d_x: 2.3290
     rack_d_y: 0.6210
     rack_d_yaw: 3.1416
     # rear dock: pad behind the rack where the 180 deg spin is clear
     rack_d_rear_x: 1.3610
     rack_d_rear_y: 0.7410
     rack_d_rear_yaw: 0.0000
-    rack_b_cx: 1.9350
-    rack_b_cy: 1.6100
-    rack_b_x: 2.5290
-    rack_b_y: 1.6100
-    rack_b_yaw: 3.1416
-    # rear dock: pad behind the rack where the 180 deg spin is clear
-    rack_b_rear_x: 1.4610
-    rack_b_rear_y: 1.6100
-    rack_b_rear_yaw: 0.0000
-    rack_a_cx: 1.3340
-    rack_a_cy: 0.3210
-    rack_a_x: 1.9280
-    rack_a_y: 0.3210
-    rack_a_yaw: 3.1416
-    # rear dock: pad behind the rack where the 180 deg spin is clear
-    rack_a_rear_x: 0.8600
-    rack_a_rear_y: 0.3210
-    rack_a_rear_yaw: 0.0000
     rack_c_cx: 1.1350
     rack_c_cy: 1.4600
-    rack_c_x: 1.7290
+    rack_c_x: 1.6290
     rack_c_y: 1.4600
     rack_c_yaw: 3.1416
     # rear dock: pad behind the rack where the 180 deg spin is clear
     rack_c_rear_x: 0.6610
     rack_c_rear_y: 1.4600
     rack_c_rear_yaw: 0.0000
+    rack_a_cx: 1.3340
+    rack_a_cy: 0.3210
+    rack_a_x: 1.8280
+    rack_a_y: 0.3210
+    rack_a_yaw: 3.1416
+    # rear dock: pad behind the rack where the 180 deg spin is clear
+    rack_a_rear_x: 0.8600
+    rack_a_rear_y: 0.3210
+    rack_a_rear_yaw: 0.0000
+    rack_b_cx: 1.9350
+    rack_b_cy: 1.6100
+    rack_b_x: 2.4290
+    rack_b_y: 1.6100
+    rack_b_yaw: 3.1416
+    # rear dock: pad behind the rack where the 180 deg spin is clear
+    rack_b_rear_x: 1.4610
+    rack_b_rear_y: 1.6100
+    rack_b_rear_yaw: 0.0000
