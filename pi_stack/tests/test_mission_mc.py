@@ -63,17 +63,20 @@ def group(title):
 def main():
     # ---------------------------------------------------------------- 1 timing
     group('1) nominal, 8 seeds: does 3 minutes hold')
-    times, racks = [], []
+    times, racks, cuts = [], [], 0
     for seed in range(1, 9):
         w = run(seed=seed)
         times.append(w.t)
         racks.append(len(w.racks_in_zone()))
+        cuts += w.route_cuts
     times_sorted = sorted(times)
     p95 = times_sorted[int(0.95 * (len(times_sorted) - 1))]
     check('all four racks delivered every seed', min(racks) == 4, f'delivered {racks}')
     check('worst run under 180 s', max(times) < LIMIT,
           f'mean {np.mean(times):.1f}s  p95 {p95:.1f}s  max {max(times):.1f}s  '
           f'margin {LIMIT - max(times):.1f}s')
+    check('every Nav2 goal got a rack-free route', cuts == 0,
+          f'{cuts} goal(s) had to fall back to a straight line over 8 seeds')
 
     # ---------------------------------------------------------------- 2 speed
     group('2) chassis slower than nominal 0.22 m/s')

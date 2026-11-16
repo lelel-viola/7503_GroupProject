@@ -40,6 +40,9 @@ CHASSIS_HX, CHASSIS_HY = 0.1145, 0.097
 # Nav2 planning footprint = measured robot (0.229 x 0.194 m) + 10 mm padding per side,
 # i.e. the same numbers as src/robot_navigation/config/nav2_params.yaml.
 FOOT_X, FOOT_Y = 0.1245, 0.107
+# How far the chassis centre must stay from a rack box when planning a route: one half
+# width of the planning footprint, so a route that clears this cannot cut a rack corner.
+PATH_INFLATE = 0.11
 START_PLATE = (2.30, 1.00)     # START post, QR faces +x
 END_PLATE = (0.10, 1.00)       # END frame on the destination wall, QR faces +x
 ROBOT_START = (2.72, 1.00, math.pi)
@@ -264,6 +267,7 @@ class World:
         self.qr_geometry = qr_geometry
         self.chassis_hy = chassis_hy
         self.collisions = {'wall': 0, 'rack': 0}
+        self.route_cuts = 0            # Nav2 goals where no rack-free route was found
         self._in_col = {'wall': False, 'rack': False}
         self.pending_nav = None
         self.nav_fail_first = nav_fail_first
@@ -357,6 +361,75 @@ class World:
             r, rb = self.racks[self.attached], self.robot
             r['x'], r['y'], r['yaw'] = rb.x, rb.y, wrap(rb.yaw + self.rel_yaw)
 
+    # -------------------------------------------------------------- path planning
+    # Nav2 is modelled as a planner + a 0.22 m/s follower: the route is routed around the
+    # racks (a real planner never drives through one) and the chassis is *swept* along it,
+    # so a path that cuts a rack shows up in check_collisions() instead of being silently
+    # teleported through.
+    def _blocked(self, x, y, inflate=PATH_INFLATE, skip=()):
+        for k, r in self.racks.items():
+            if k in skip:
+                continue
+            c, s = math.cos(r['yaw']), math.sin(r['yaw'])
+            dx, dy = x - r['x'], y - r['y']
+            lx, ly = c * dx + s * dy, -s * dx + c * dy
+            if abs(lx) < RACK_DX / 2 + inflate and abs(ly) < RACK_DY / 2 + inflate:
+                return True
+        return False
+
+    def _seg_clear(self, a, b, step=0.02, grace=0.30, skip=()):
+        """True if a straight leg keeps the chassis clear of every rack.
+
+        The first `grace` metres are not checked: that is where the robot backs out of a
+        rack it just lifted (it is *supposed* to be inside the footprint there).
+        """
+        L = math.dist(a, b)
+        n = max(2, int(L / step) + 1)
+        for i in range(n + 1):
+            d = L * i / n
+            if d < grace or L - d < 0.05:
+                continue
+            f = i / n
+            if self._blocked(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, skip=skip):
+                return False
+        return True
+
+    def plan_route(self, x0, y0, x1, y1):
+        """Shortest polyline that keeps clear of the racks (visibility over rack corners)."""
+        if self._seg_clear((x0, y0), (x1, y1)):
+            return [(x0, y0), (x1, y1)]
+        infl = PATH_INFLATE + 0.05
+        cands = []
+        for r in self.racks.values():
+            for sx in (1, -1):
+                for sy in (1, -1):
+                    cands.append((r['x'] + sx * (RACK_DX / 2 + infl),
+                                  r['y'] + sy * (RACK_DY / 2 + infl)))
+        cands += [(0.15, 0.15), (FIELD[0] - 0.15, 0.15),
+                  (0.15, FIELD[1] - 0.15), (FIELD[0] - 0.15, FIELD[1] - 0.15)]
+        best = None
+        for w in cands:
+            if self._seg_clear((x0, y0), w) and self._seg_clear(w, (x1, y1)):
+                L = math.dist((x0, y0), w) + math.dist(w, (x1, y1))
+                if best is None or L < best[0]:
+                    best = (L, [w])
+        if best is None:                                   # go via two corners
+            for w1 in cands:
+                if not self._seg_clear((x0, y0), w1):
+                    continue
+                for w2 in cands:
+                    if math.dist(w1, w2) > 2.6:
+                        continue
+                    if self._seg_clear(w1, w2) and self._seg_clear(w2, (x1, y1)):
+                        L = (math.dist((x0, y0), w1) + math.dist(w1, w2)
+                             + math.dist(w2, (x1, y1)))
+                        if best is None or L < best[0]:
+                            best = (L, [w1, w2])
+        if best is None:
+            self.route_cuts += 1
+            return [(x0, y0), (x1, y1)]                    # give up: straight line, as before
+        return [(x0, y0)] + best[1] + [(x1, y1)]
+
     # -------------------------------------------------------------- Nav2
     def on_nav_goal(self, goal, fut):
         p = goal.pose.pose
@@ -370,16 +443,41 @@ class World:
         elif self.nav_fail_n > 0:              # first N goals are refused, then recovery
             self.nav_fail_n -= 1
             ok = False
-        dist = math.hypot(x - rb.x, y - rb.y)
+        route = self.plan_route(rb.x, rb.y, x, y)
+        dist = sum(math.dist(route[i], route[i + 1]) for i in range(len(route) - 1))
         rot = abs(wrap(math.atan2(y - rb.y, x - rb.x) - rb.yaw)) + abs(wrap(yaw - math.atan2(y - rb.y, x - rb.x)))
         eta = dist / (0.22 * self.speed_scale) + rot / 0.8 + 1.5
         handle = AutoNS(accepted=True)
         res_fut = Future()
         handle.get_result_async = lambda: res_fut
         handle.cancel_goal_async = lambda: setattr(self, 'pending_nav', None)
-        self.pending_nav = {'t_end': self.t + (eta if ok else 4.0), 'goal': (x, y, wrap(yaw)),
-                            'ok': ok, 'fut': res_fut}
+        self.pending_nav = {'t0': self.t, 't_end': self.t + (eta if ok else 4.0),
+                            'route': route, 'len': dist, 'yaw0': rb.yaw,
+                            'goal': (x, y, wrap(yaw)), 'ok': ok, 'fut': res_fut}
         fut.set_result(handle)
+
+    def _follow_route(self, pn):
+        """Put the chassis on the route for the fraction of the ETA that has elapsed."""
+        f = 1.0 if pn['t_end'] <= pn['t0'] else (self.t - pn['t0']) / (pn['t_end'] - pn['t0'])
+        f = max(0.0, min(1.0, f))
+        route, rb = pn['route'], self.robot
+        want = f * pn['len']
+        done = 0.0
+        yaw_now = pn['yaw0']
+        for i in range(len(route) - 1):
+            a, b = route[i], route[i + 1]
+            seg = math.dist(a, b)
+            if seg <= 1e-9:
+                continue
+            yaw_now = math.atan2(b[1] - a[1], b[0] - a[0])
+            if done + seg >= want:
+                r = (want - done) / seg
+                rb.x, rb.y = a[0] + (b[0] - a[0]) * r, a[1] + (b[1] - a[1]) * r
+                rb.yaw = yaw_now
+                return
+            done += seg
+        rb.x, rb.y = route[-1]
+        rb.yaw = yaw_now
 
     # -------------------------------------------------------------- QR camera
     def visible_plates(self):
@@ -465,6 +563,8 @@ class World:
             rb.yaw = wrap(rb.yaw + rb.w * dt)
         self.t += dt
         pn = self.pending_nav
+        if pn is not None and pn['ok'] and self.t < pn['t_end']:
+            self._follow_route(pn)             # sweep along the planned route, not a teleport
         if pn is not None and self.t >= pn['t_end']:
             self.pending_nav = None
             if pn['ok']:
