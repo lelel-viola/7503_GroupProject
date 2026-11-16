@@ -37,6 +37,8 @@ SCENARIOS = {
     # C's front plate is unreadable: the robot has to drive round the back and spin there
     'rear-dock': dict(seed=8, blind={('C', 'front')},
                       params=dict(rack_scan_timeout=6.0, rack_qr_cache_time=0.0)),
+    # 按字母序 A->B->C->D 走，用来和默认的 D->C->A->B 对比（规则并不要求顺序）
+    'alphabetical': dict(seed=1, params=dict(rack_order='A,B,C,D')),
 }
 
 # --------------------------------------------------------------------------- layout
