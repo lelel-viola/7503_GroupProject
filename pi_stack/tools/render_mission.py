@@ -44,7 +44,7 @@ SCALE = 330.0                  # px per metre
 X0, Y0 = 26, 64                # field origin (bottom-left corner) on the canvas
 PANEL_X = X0 + int(3.02 * SCALE) + 16
 W = PANEL_X + 246
-H_CANVAS = Y0 + int(2.00 * SCALE) + 26
+H_CANVAS = Y0 + int(2.00 * SCALE) + 44
 
 INK = (38, 46, 60)
 DIM = (110, 120, 134)
@@ -121,6 +121,7 @@ def capture(scenario):
                 collisions=dict(self.collisions),
                 goal=(self.pending_nav['goal'] if self.pending_nav else None),
                 reason=self.done_reason,
+                blind=set(kwargs.get('blind') or ()),
                 log=list(self.logs[-9:]),
             ))
 
@@ -156,7 +157,7 @@ def draw_frame(snap, scenario, total):
         cone.append((sx(rx + 1.05 * math.cos(a)), sy(ry + 1.05 * math.sin(a))))
     d.polygon(cone, fill=(255, 226, 120, 46))
 
-    # ---- racks (portal frames, QR plate on the +x face)
+    # ---- racks (portal frames, one QR plate per face)
     done = set(snap.get('delivered_letters') or [])
     for k, (rx, ry, ryaw) in snap['racks'].items():
         held = snap['held'] == k
@@ -168,8 +169,21 @@ def draw_frame(snap, scenario, total):
             for ey in (-hh, hh):
                 d.ellipse([cx + ex - 4, cy + ey - 4, cx + ex + 4, cy + ey + 4], fill=col)
         d.line([cx - hw, cy, cx + hw, cy], fill=col, width=3)   # top rails
-        d.rectangle([cx + hw - 5, cy - 11, cx + hw + 2, cy + 11],        # QR plate
-                    fill=(30, 30, 30, 255) if not held else (90, 40, 10, 255))
+        # Both faces of a rack carry the same plate (see FIX_NOTES §12): the
+        # front one on the +x face, the back one on the -x face.
+        blind = snap.get('blind') or set()
+        for face, ex in (('front', cx + hw), ('back', cx - hw)):
+            if face == 'front':
+                box = [ex - 5, cy - 11, ex + 2, cy + 11]
+            else:
+                box = [ex - 2, cy - 11, ex + 5, cy + 11]
+            if (k, face) in blind:
+                d.rectangle(box, fill=(250, 250, 248, 255),
+                            outline=(190, 60, 50, 255), width=1)
+                d.line([box[0], cy + 11, box[2], cy - 11], fill=(190, 60, 50, 255), width=1)
+            else:
+                d.rectangle(box,
+                            fill=(30, 30, 30, 255) if not held else (90, 40, 10, 255))
         d.text((cx, cy + 6), k, font=font(20, bold=True),
                fill=(40, 88, 40, 255) if k in done else (90, 60, 10, 255), anchor='mm')
         if k in done:
@@ -258,7 +272,11 @@ def draw_frame(snap, scenario, total):
                fill=(176, 42, 42))
 
     # ---- footer on the field
-    d.text((X0 + 4, H_CANVAS - 22),
+    d.text((X0 + 4, H_CANVAS - 32),
+           'black bar on a rack face = that face has a QR plate (both do); '
+           'red slash = made unreadable on purpose',
+           font=font(11), fill=(150, 150, 148))
+    d.text((X0 + 4, H_CANVAS - 14),
            f'real game_manager_node.py, fake ROS/Nav2/camera  ·  seed {SCENARIOS[scenario].get("seed", 1)}'
            f'  ·  {total:.1f} s of mission in {total / 3.0:.0f} s of video (3x)',
            font=font(11), fill=(150, 150, 148))
