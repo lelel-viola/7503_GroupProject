@@ -15,6 +15,7 @@ HKU 2026–27 Semester A · DASE7503 Robotics Systems Integration 组项目。
 | `ros2_ws/` | ROS 2 工作区：`car_nav`（导航节点）、`my_amcl_localization`、`oradar_ros`（MS200 雷达驱动，包名 `oradar_lidar`）、`qr_scanner`、`team_proj2_pkg`（URDF + 四轮控制器 + 键盘遥控） |
 | `models/7503car/` | SolidWorks 导出的 URDF 包（`urdf/`、`meshes/`、`textures/`），`display.launch` / `gazebo.launch` 可直接看车 |
 | `assets/qr_samples/` | 两轮比赛的二维码样张（first_round 5 张、second_round 6 张），用来现场调试识别 |
+| `pi_stack/tests/` | 不依赖 ROS 的测试：状态机假世界仿真、二维码位姿解算、节点冒烟 |
 | `docs/` | 搭建与操作记录：`qr_scanning.md`、`build_and_run.md`、`setup/`（树莓派 ROS 安装、SSH 公钥） |
 
 ## 硬件
@@ -63,6 +64,9 @@ idf.py menuconfig      # micro-ROS Agent IP/Port、WiFi SSID/密码、ROS domain
 idf.py build flash monitor
 ```
 
+仓库里的 `sdkconfig` 只放占位符：`CONFIG_ESP_WIFI_SSID` / `CONFIG_ESP_WIFI_PASSWORD` /
+`CONFIG_MICRO_ROS_AGENT_IP` 请在 `menuconfig` 里填本机实际值，**真实 Wi-Fi 密码不要提交**（仓库是公开的）。
+
 先在电脑端点起 agent，固件上电后才会连上：
 
 ```bash
@@ -73,6 +77,8 @@ docker run -it --rm -v /dev:/dev -v /dev/shm:/dev/shm --privileged --net=host \
 ## 文档
 
 - [`pi_stack/README.md`](pi_stack/README.md) — 树莓派栈的完整说明（话题、TF、看门狗、故障排查）
+- [`RUN_GUIDE.md`](RUN_GUIDE.md) — 修改版完整运行指南：装包、桌面排练、上机前必做的三件事
+- [`pi_stack/docs/FIX_NOTES.md`](pi_stack/docs/FIX_NOTES.md) — 2026-11 修复说明：货架几何、闭环取货、odom 与固件接口的改动和依据
 - [`pi_stack/docs/field_day_checklist.md`](pi_stack/docs/field_day_checklist.md) — 建图、相机/QR 几何、货架标定、验收测试
 - [`pi_stack/docs/rehearsal_2026-10-18.md`](pi_stack/docs/rehearsal_2026-10-18.md) — 第一次端到端排练的时间线与限制
 - [`pi_stack/docs/micro_ros_contract.md`](pi_stack/docs/micro_ros_contract.md) — ESP32 固件需要提供的话题与 TF 契约
@@ -89,4 +95,7 @@ docker run -it --rm -v /dev:/dev -v /dev/shm:/dev/shm --privileged --net=host \
 ## 状态
 
 - 2026-10-18：首次端到端排练跑通（传感器 + fake_base + Nav2 + game_manager），见排练记录。
+- 2026-11-12：队员上传的 `7503_GroupProject-fixed.zip` 里是比主线更新的 pi_stack（闭环取货 `DOCK_RACK`/
+  `DOCK_SLOT`/`EXIT_SLOT`、二维码位姿 `/qr_detection`、`odom_raw` 修正、`lift_bridge`），已按普通文件入库；
+  依据见 `pi_stack/docs/FIX_NOTES.md`。固件改动与现场几何仍需上机验证。
 - 树莓派侧待办：USB 重枚举后的雷达恢复、现场建图与货架标定。

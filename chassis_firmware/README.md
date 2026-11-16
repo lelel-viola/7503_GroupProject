@@ -1,0 +1,29 @@
+# ESP32 底盘固件（ESP-IDF + micro-ROS）
+
+四轮驱动底盘：订阅 `cmd_vel`、跑电机 PID、回传编码器里程计、控制升降舵机，WiFi 接 micro-ROS agent（UDP 8090）。
+
+## 编译前必须自己填的三项
+
+仓库里的 `sdkconfig` / `sdkconfig.old` 只保留占位符，**真实凭据不提交**（本仓库公开）：
+
+| 配置项 | 仓库里的值 | 你要改成 |
+| --- | --- | --- |
+| `CONFIG_ESP_WIFI_SSID` | `YOUR_WIFI_SSID` | 现场 Wi-Fi 名称 |
+| `CONFIG_ESP_WIFI_PASSWORD` | `YOUR_WIFI_PASSWORD` | 现场 Wi-Fi 密码 |
+| `CONFIG_MICRO_ROS_AGENT_IP` | `192.168.1.100` | 跑 micro-ROS agent 那台电脑的 IP |
+| `CONFIG_MICRO_ROS_AGENT_PORT` | `8090` | 与 agent 的 `-p/--port` 一致 |
+| `CONFIG_MICRO_ROS_DOMAIN_ID` | `20` | 与树莓派 `ROS_DOMAIN_ID` 一致 |
+
+```bash
+source ~/esp/esp-idf/export.sh
+cd chassis_firmware
+idf.py menuconfig      # 改上面几项
+idf.py build flash monitor
+```
+
+改完不要把 `sdkconfig` 里的真实值提交上来；只想本地保有凭据的话，`git update-index --skip-worktree chassis_firmware/sdkconfig`。
+
+## 话题契约
+
+固件侧提供的话题、坐标系与超时行为见 [`../pi_stack/docs/micro_ros_contract.md`](../pi_stack/docs/micro_ros_contract.md)；
+2026-11 加的 `cmd_vel` 超时（500 ms）与 `rmw_uros_sync_session` 说明见 [`../pi_stack/docs/FIX_NOTES.md`](../pi_stack/docs/FIX_NOTES.md)。
