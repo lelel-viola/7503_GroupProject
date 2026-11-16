@@ -17,6 +17,7 @@ HKU 2026–27 Semester A · DASE7503 Robotics Systems Integration 组项目。
 | `assets/qr_samples/` | 两轮比赛的二维码样张（first_round 5 张、second_round 6 张），用来现场调试识别 |
 | `pi_stack/tests/` | 不依赖 ROS 的测试：状态机假世界仿真（8 场景）、蒙特卡洛（26 项）、货架坐标、Nav2 配置契约、二维码位姿解算、节点冒烟 |
 | `pi_stack/docs/hardware.md` | 硬件清单、板子烧的是哪版固件、odom 刻度怎么标定（来自课程材料与厂商教程） |
+| `pi_stack/docs/bringup_checklist.md` | **上真车的第一份文档**：接线 → agent → 轮子符号 → odom 标定 → 雷达/相机 → 升降 → 量 7 个数 → 建图 → 端到端，每步带命令和"不对时改哪里" |
 | `docs/` | 搭建与操作记录：`qr_scanning.md`、`build_and_run.md`、`setup/`（树莓派 ROS 安装、SSH 公钥） |
 
 ## 硬件

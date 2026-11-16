@@ -184,6 +184,20 @@ ros2 topic echo /qr_detected                 # 起点前能读到 START
 | 报 `lift down not acknowledged` 但不影响别的 | 桥在抬完之后挂了；这一件不计分，检查舵机线再跑 |
 | 小车丢了 WiFi 还在跑 | 固件还是旧的（没有 `cmd_vel` 超时）：重新烧录 |
 
+## 7.5 上真车之前：preflight
+
+装好硬件、agent 连上之后，第一件事是跑自检，而不是直接开任务：
+
+```bash
+source /opt/ros/humble/setup.bash          # 或你装的那个发行版
+python3 tools/preflight.py                 # 只读：话题频率、frame、参数一致性
+python3 tools/preflight.py --move          # 会真的驱动轮子，清出 1 m 空间
+python3 tools/preflight.py --move --lateral # 再加麦轮横移方向
+```
+
+它会逐项打 `ok/warn/FAIL`，退出码非 0 就是有 FAIL。检查项与"为什么查这个"写在
+`tools/preflight.py` 的文件头，逐条操作流程见 `docs/bringup_checklist.md`。
+
 ## 8. 测试（不需要 ROS）
 
 ```bash
