@@ -1,5 +1,4 @@
 ---
-attachments: [Clipboard_2025-12-01-16-07-20.png]
 title: QR code scanning
 created: '2025-11-28T04:49:31.338Z'
 modified: '2025-12-01T08:23:47.894Z'
@@ -10,7 +9,7 @@ modified: '2025-12-01T08:23:47.894Z'
 After connecting the camera with the Raspberry Pi, take a screenshot by calling rpicam still. Scan the captured image with a QR code, and if there is a QR code in the image, print out the QR code information.
 ## Environment Configuration
 ### Create a virtual environment
-![](@attachment/Clipboard_2025-12-01-16-07-20.png)
+> 这里原本贴了一张剪贴板截图，仓库里没有这个文件；终端输出示例见 `assets/qr_decode_logs/`。
 sudo apt update
 sudo apt install -y python3-venv python3-pip
 cd ros2_ws/src/qr_scanner/scripts/

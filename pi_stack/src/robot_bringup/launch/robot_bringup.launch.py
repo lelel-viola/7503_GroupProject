@@ -46,11 +46,11 @@ def generate_launch_description():
         # The QR plate on each rack sits 232.5 mm above the field floor and the
         # robot may be at most 180 mm tall, so the camera mounts around
         # 170 mm and tilts up a few degrees.  Update to the real mount.
-        DeclareLaunchArgument('camera_x', default_value='0.12'),
+        DeclareLaunchArgument('camera_x', default_value='0.1086'),
         DeclareLaunchArgument('camera_y', default_value='0.0'),
-        DeclareLaunchArgument('camera_z', default_value='0.17'),
+        DeclareLaunchArgument('camera_z', default_value='0.1317'),
         DeclareLaunchArgument('camera_yaw', default_value='0.0'),
-        DeclareLaunchArgument('camera_pitch', default_value='-0.10'),
+        DeclareLaunchArgument('camera_pitch', default_value='0.0'),
 
         # The reference chassis firmware publishes nav_msgs/Odometry on /odom_raw
         # (frames odom_frame -> base_footprint, unsynced stamps) and no TF.
@@ -70,7 +70,7 @@ def generate_launch_description():
             name='base_link_to_camera',
             arguments=[camera_x, camera_y, camera_z,
                        camera_yaw, camera_pitch, '0.0',
-                       'base_link', 'camera'],
+                       'base_link', 'camera_link'],
         ),
 
         Node(

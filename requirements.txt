@@ -1,0 +1,24 @@
+# Python 侧依赖（树莓派 5 / Ubuntu 24.04 / ROS 2 Jazzy）
+#
+# ROS 包自己声明的依赖由 rosdep 装（见 install.sh）；这里只列 pip 装的、
+# 以及本仓库的测试与工具额外要用的东西。
+#
+# 用法：
+#   python3 -m pip install -r requirements.txt        # 装到系统 python（Jazzy 默认）
+#   python3 -m venv ~/venv && ~/venv/bin/pip install -r requirements.txt   # 想隔离时
+
+# --- 运行时：qr_scanner 节点与仿真 -------------------------------
+numpy>=1.24,<3
+# OpenCV 在 Pi 上优先用 apt 的 python3-opencv（带 libcamera/GTK 支持），
+# 只有在没有 apt 包的环境（比如 Windows 上跑测试）才走 pip：
+#   pip install opencv-python
+opencv-python>=4.8; platform_system != "Linux"
+
+# --- 测试与工具（tests/、tools/render_mission.py）---------------
+PyYAML>=6.0
+pytest>=7.4
+Pillow>=10.0
+
+# --- 只在本机做 CAD/图纸离线计算时需要（不在 Pi 上跑）-----------
+# pymupdf>=1.23        # 读课程 PDF 量图纸
+# matplotlib>=3.8      # 画轨迹图

@@ -12,3 +12,13 @@
 *.png binary
 *.pgm binary
 *.pdf binary
+
+# CAD and mesh files must never be line-ending normalised.
+*.SLDPRT binary
+*.SLDASM binary
+*.sldprt binary
+*.sldasm binary
+*.p2m    binary
+*.STL    binary
+*.stl    binary
+*.dae    -text

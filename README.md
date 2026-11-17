@@ -78,6 +78,17 @@ docker run -it --rm -v /dev:/dev -v /dev/shm:/dev/shm --privileged --net=host \
   microros/micro-ros-agent:jazzy udp4 --port 8090 -v4
 ```
 
+## 装环境
+
+树莓派上一条命令（apt + rosdep + colcon build，只建软链接不删东西）：
+
+```bash
+bash install.sh                 # 装依赖并构建
+bash install.sh --no-build      # 只装依赖
+```
+
+pip 侧依赖在 `requirements.txt`。装完先跑 `python3 pi_stack/tools/preflight.py`（9 项离线自检）。
+
 ## 文档
 
 - [`pi_stack/README.md`](pi_stack/README.md) — 树莓派栈的完整说明（话题、TF、看门狗、故障排查）
