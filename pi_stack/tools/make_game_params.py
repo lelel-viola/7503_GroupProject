@@ -70,6 +70,8 @@ STOP_RANGE = 0.34        # visual servo stops when the plate is this far ahead o
 # only turn on a pad where the swept disc (0.14 x 0.35 m rack on the fork) touches nothing.
 SPIN_R = 0.19            # swept radius when spinning with a rack
 REAR_PAD_BACK = 0.474    # pad distance behind the rack centre: 0.074 + 0.40 approach
+# 这一站离牌面 0.29 m、仰角 0.33 rad，Pi Camera 3 的上沿 0.40 rad：只剩 0.07 rad。
+# 到位冲过 6 cm 牌就出画，所以 WAIT_RACK_QR 里补了一次“后退 0.11 m 重新入画”。
 STAGE_DISTANCE = 0.35
 # Drop centres, filled in this order.  Rack footprint stays inside the zone.
 SLOTS = [(0.20, 0.52), (0.20, 1.48), (0.55, 0.52), (0.55, 1.48)]

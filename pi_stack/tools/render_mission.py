@@ -39,6 +39,13 @@ SCENARIOS = {
                       params=dict(rack_scan_timeout=6.0, rack_qr_cache_time=0.0)),
     # 按字母序 A->B->C->D 走，用来和默认的 D->C->A->B 对比（规则并不要求顺序）
     'alphabetical': dict(seed=1, params=dict(rack_order='A,B,C,D')),
+    # 同上但顺序改成 D->A->C->B（A 最近、C 在北、B 在东北）
+    'dfront-rear-acb': dict(seed=1, params=dict(
+        rack_order='D,A,C,B',
+        rack_d_prefer_back=False,
+        rack_a_prefer_back=True,
+        rack_c_prefer_back=True,
+        rack_b_prefer_back=True)),
     # D 走正面，举完转到背面站位，C/A/B 全部从背面取：全程只旋转一次
     'dfront-rear-rest': dict(seed=1, params=dict(
         rack_d_prefer_back=False,

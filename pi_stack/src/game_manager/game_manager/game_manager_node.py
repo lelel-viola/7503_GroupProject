@@ -238,6 +238,9 @@ class GameManager(Node):
         # heading all the way to the slot (reversing in) saves a 180 deg spin per
         # rack; None means "drop the usual way round" (nose towards -x).
         self._drop_yaw = None
+        # 背面站位若停得太近，牌会从画面上沿跑掉：退一次、重新对齐后接着等。
+        self._rear_backoff_done = False
+        self._rear_backoff_until = None
         self._spin_w = self._param('spin_w')
         self._spin_tol = self._param('spin_tol')
         self._rear_tried = set()
@@ -461,6 +464,8 @@ class GameManager(Node):
 
     def _next_rack(self):
         self._drop_yaw = None
+        self._rear_backoff_done = False
+        self._rear_backoff_until = None
         if self._mission_timed_out():
             self._finish('mission timeout')
             return
@@ -1114,6 +1119,24 @@ class GameManager(Node):
                 and self._end_spin_w != 0.0):
             self._cmd(0.0, self._end_spin_w)     # sweep the camera over the field
             return
+        if (self._state == WAIT_RACK_QR and self._use_docking
+                and self._current_rack in self._rear_tried
+                and not self._rear_backoff_done):
+            waited = self._secs() - self._state_t0 - self._sweep_delay
+            if self._rear_backoff_until is None and waited > 1.0:
+                # 停得太近时牌在上沿之外，横向扫也没用；先退 0.11 m 再等。
+                self._rear_backoff_until = self._secs() + 1.4
+                self.get_logger().info(
+                    'rear pad: no plate in frame, backing off 0.11 m to reframe')
+            if self._rear_backoff_until is not None:
+                if self._secs() < self._rear_backoff_until:
+                    self._cmd(-0.08, 0.0)
+                    return
+                self._rear_backoff_done = True
+                pose = self._get_pose()
+                if pose is not None:
+                    self._wait_pose = (pose.x, pose.y)
+                self._cmd(0.0, 0.0)
         if (self._state == WAIT_RACK_QR and self._use_docking
                 and self._sweep_w == 0.0 and self._wait_pose is not None):
             # slide across the approach pose instead of turning: the plate walks through
