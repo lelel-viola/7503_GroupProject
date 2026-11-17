@@ -1,0 +1,4 @@
+<?xml version="1.0"?>
+<package format="2"><name>7503car</name><version>1.0.0</version><description>Mechanical description of the current 7503 CAR assembly.</description>
+<maintainer email="mechanical-b@example.invalid">7503 Mechanical B</maintainer><license>NOASSERTION</license>
+<buildtool_depend>catkin</buildtool_depend><exec_depend>roslaunch</exec_depend><exec_depend>robot_state_publisher</exec_depend><exec_depend>joint_state_publisher_gui</exec_depend><exec_depend>rviz</exec_depend><exec_depend>gazebo_ros</exec_depend></package>

@@ -1,0 +1,5 @@
+<launch>
+  <include file="$(find gazebo_ros)/launch/empty_world.launch"/>
+  <param name="robot_description" textfile="$(find 7503car)/urdf/7503car.urdf"/>
+  <node pkg="gazebo_ros" type="spawn_model" name="spawn_car" args="-urdf -param robot_description -model car_7503 -z 0.05225"/>
+</launch>

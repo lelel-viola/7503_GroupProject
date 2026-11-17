@@ -1,0 +1,230 @@
+<?xml version='1.0' encoding='utf-8'?>
+<robot name="7503car">
+  <link name="base_link">
+    <inertial>
+      <origin xyz="-0.0113259942059 -2.99992863792e-07 -0.000574684766268" rpy="0 0 0" />
+      <mass value="0.518363252529" />
+      <inertia ixx="0.000666474636666" ixy="6.15857372536e-06" ixz="-5.85624287878e-05" iyy="0.00189656460829" iyz="1.54564431494e-06" izz="0.00205159091494" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://7503car/meshes/base_link.dae" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://7503car/meshes/base_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="Link_wheel_FL">
+    <inertial>
+      <origin xyz="-3.71993394649e-10 -0.000492954056649 5.12948172503e-10" rpy="0 0 0" />
+      <mass value="0.0476518079292" />
+      <inertia ixx="1.33213249749e-05" ixy="0" ixz="-3.76037959942e-10" iyy="2.14728077575e-05" iyz="0" izz="1.3320575181e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://7503car/meshes/Link_wheel_FL.dae" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="1.57079632679 0 0" />
+      <geometry>
+        <cylinder radius=".0325" length=".030" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="Link_wheel_FR">
+    <inertial>
+      <origin xyz="6.30143221089e-10 0.000493542197203 -6.64413069835e-11" rpy="0 0 0" />
+      <mass value="0.0476518079292" />
+      <inertia ixx="1.33210613035e-05" ixy="0" ixz="-5.13021014805e-10" iyy="2.14728115567e-05" iyz="0" izz="1.33207873565e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://7503car/meshes/Link_wheel_FR.dae" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="1.57079632679 0 0" />
+      <geometry>
+        <cylinder radius=".0325" length=".030" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="Link_wheel_RL">
+    <inertial>
+      <origin xyz="-1.403344811e-10 -0.000493542197203 6.179006065e-10" rpy="0 0 0" />
+      <mass value="0.0476518079292" />
+      <inertia ixx="1.33209113988e-05" ixy="0" ixz="-5.30834327921e-10" iyy="2.14728115567e-05" iyz="0" izz="1.33209372612e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://7503car/meshes/Link_wheel_RL.dae" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="1.57079632679 0 0" />
+      <geometry>
+        <cylinder radius=".0325" length=".030" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="Link_wheel_RR">
+    <inertial>
+      <origin xyz="5.72936399782e-10 0.000492954056649 -2.70626692008e-10" rpy="0 0 0" />
+      <mass value="0.0476518079292" />
+      <inertia ixx="1.33207376602e-05" ixy="0" ixz="-4.86652864829e-10" iyy="2.14728077575e-05" iyz="0" izz="1.33211624957e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://7503car/meshes/Link_wheel_RR.dae" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="1.57079632679 0 0" />
+      <geometry>
+        <cylinder radius=".0325" length=".030" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="camera_link">
+    <inertial>
+      <origin xyz="0.00139867491451 -0.0124958855902 -0.0146486519345" rpy="0 0 0" />
+      <mass value="0.00156948341771" />
+      <inertia ixx="1.02429103445e-07" ixy="0" ixz="4.20208989406e-09" iyy="6.27401070669e-08" iyz="-2.28330037042e-11" izz="5.60957815562e-08" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://7503car/meshes/camera_link.dae" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://7503car/meshes/camera_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="camera_optical_frame" />
+  <link name="laser_frame" />
+  <link name="lidar_link">
+    <inertial>
+      <origin xyz="-2.49319247223e-05 -6.45099492394e-05 0.0154496919141" rpy="0 0 0" />
+      <mass value="0.03856018352" />
+      <inertia ixx="7.08120975355e-06" ixy="1.60856718707e-07" ixz="9.48152363164e-09" iyy="7.11473934869e-06" iyz="2.57481122551e-08" izz="7.63223813165e-06" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://7503car/meshes/lidar_link.dae" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://7503car/meshes/lidar_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="lift_reference_link">
+    <inertial>
+      <origin xyz="0.0028038678099 0.00186168821829 0.0126224631338" rpy="0 0 0" />
+      <mass value="0.226665993716" />
+      <inertia ixx="0.00022886312552" ixy="-6.69086254513e-06" ixz="-4.49284125087e-06" iyy="0.000260826442298" iyz="-3.0531518176e-06" izz="0.000387557457495" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://7503car/meshes/lift_reference_link.dae" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://7503car/meshes/lift_reference_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="raspberry_pi_link">
+    <inertial>
+      <origin xyz="0.00122843151164 -0.00395904617027 0.00613946696117" rpy="0 0 0" />
+      <mass value="0.0281366929957" />
+      <inertia ixx="1.92112036126e-05" ixy="1.11902925115e-06" ixz="1.15682107539e-07" iyy="6.7311278045e-06" iyz="-6.18818886495e-07" izz="2.46138238627e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://7503car/meshes/raspberry_pi_link.dae" />
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://7503car/meshes/raspberry_pi_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="wheel_RL" type="continuous">
+    <parent link="base_link" />
+    <child link="Link_wheel_RL" />
+    <origin xyz="-0.082 0.0795 -0.01975" rpy="0 0 0" />
+    <axis xyz="0 -1 0" />
+  </joint>
+  <joint name="camera_mount" type="fixed">
+    <parent link="base_link" />
+    <child link="camera_link" />
+    <origin xyz="0.1 0.0125 0.094" rpy="0 0 0" />
+  </joint>
+  <joint name="camera_optical" type="fixed">
+    <parent link="camera_link" />
+    <child link="camera_optical_frame" />
+    <origin xyz="0.00855 -0.0125 -0.0145" rpy="-1.57079632679 0 -1.57079632679" />
+  </joint>
+  <joint name="wheel_FL" type="continuous">
+    <parent link="base_link" />
+    <child link="Link_wheel_FL" />
+    <origin xyz="0.082 0.0795 -0.01975" rpy="0 0 0" />
+    <axis xyz="0 -1 0" />
+  </joint>
+  <joint name="wheel_RR" type="continuous">
+    <parent link="base_link" />
+    <child link="Link_wheel_RR" />
+    <origin xyz="-0.082 -0.0795 -0.01975" rpy="0 0 0" />
+    <axis xyz="0 1 0" />
+  </joint>
+  <joint name="wheel_FR" type="continuous">
+    <parent link="base_link" />
+    <child link="Link_wheel_FR" />
+    <origin xyz="0.082 -0.0795 -0.01975" rpy="0 0 0" />
+    <axis xyz="0 1 0" />
+  </joint>
+  <joint name="lift_mount" type="fixed">
+    <parent link="base_link" />
+    <child link="lift_reference_link" />
+    <origin xyz="-0.005 0 0.077" rpy="0 0 0" />
+  </joint>
+  <joint name="pi_mount" type="fixed">
+    <parent link="base_link" />
+    <child link="raspberry_pi_link" />
+    <origin xyz="0.05 -0.0085 0.0147" rpy="0 0 0" />
+  </joint>
+  <joint name="lidar_mount" type="fixed">
+    <parent link="base_link" />
+    <child link="lidar_link" />
+    <origin xyz="0 0 0.038" rpy="0 0 0" />
+  </joint>
+  <joint name="lidar_scan" type="fixed">
+    <parent link="lidar_link" />
+    <child link="laser_frame" />
+    <origin xyz="0 0 0.0268" rpy="0 0 3.14159265359" />
+  </joint>
+</robot>
