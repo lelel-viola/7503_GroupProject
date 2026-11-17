@@ -52,6 +52,7 @@ game_manager:
     rack_c_qr_offset_y: 0.0000   # per-rack override (0 = global)
     rack_a_qr_offset_y: 0.0000   # per-rack override (0 = global)
     rack_b_qr_offset_y: 0.0000   # per-rack override (0 = global)
+    camera_offset_y: 0.0000        # camera y on base_link, + left [m]
     camera_forward: 0.1200         # camera x on base_link [m] (robot_bringup camera_x)
     stop_range: 0.3000             # servo stops with the plate this far ahead of the camera [m]
     lift_offset: 0.0             # lift centre ahead of base_link centre [m]

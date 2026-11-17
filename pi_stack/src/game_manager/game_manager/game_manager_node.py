@@ -147,6 +147,7 @@ class GameManager(Node):
         # face).  Measured on the real racks: the blue bracket is not centred.
         self.declare_parameter('qr_offset_y', 0.0)
         self.declare_parameter('camera_forward', 0.12)     # camera x on base_link
+        self.declare_parameter('camera_offset_y', 0.0)     # camera y on base_link (+ left)
         self.declare_parameter('stop_range', 0.30)         # servo stop distance
         self.declare_parameter('lift_offset', 0.0)         # lift centre ahead of base_link
         self.declare_parameter('stage_distance', 0.35)
@@ -236,6 +237,7 @@ class GameManager(Node):
         self._plate_to_center = self._param('plate_to_center')
         self._qr_offset_y = self._param('qr_offset_y')
         self._camera_forward = self._param('camera_forward')
+        self._camera_left = self._param('camera_offset_y')
         self._stop_range = self._param('stop_range')
         self._lift_offset = self._param('lift_offset')
         self._stage_distance = self._param('stage_distance')
@@ -1154,7 +1156,8 @@ class GameManager(Node):
             det_pose = self._get_pose((det.get('sec', 0), det.get('nanosec', 0))) or pose
             if det['fwd'] < 0.8:
                 dock['plates'].append(plate_in_map(
-                    det_pose, self._camera_forward, det['fwd'], det['left']))
+                    det_pose, self._camera_forward, det['fwd'], det['left'],
+                    self._camera_left))
                 del dock['plates'][:-8]
 
         plates = dock['plates']
@@ -1164,8 +1167,9 @@ class GameManager(Node):
             xs = sorted(p[0] for p in plates)
             ys = sorted(p[1] for p in plates)
             est = (xs[len(xs) // 2], ys[len(ys) // 2])
-            cam_x = pose.x + self._camera_forward * math.cos(pose.yaw)
-            cam_y = pose.y + self._camera_forward * math.sin(pose.yaw)
+            c_yaw, s_yaw = math.cos(pose.yaw), math.sin(pose.yaw)
+            cam_x = pose.x + self._camera_forward * c_yaw - self._camera_left * s_yaw
+            cam_y = pose.y + self._camera_forward * s_yaw + self._camera_left * c_yaw
             dx, dy = est[0] - cam_x, est[1] - cam_y
             fwd = dx * math.cos(pose.yaw) + dy * math.sin(pose.yaw)
             left = -dx * math.sin(pose.yaw) + dy * math.cos(pose.yaw)

@@ -29,9 +29,14 @@ def robot_to_map(pose, fx, fy):
     return pose.x + c * fx - s * fy, pose.y + s * fx + c * fy
 
 
-def plate_in_map(pose, camera_forward, fwd, left):
-    """Map position of a QR plate seen `fwd` m ahead / `left` m to the left of the camera."""
-    return robot_to_map(pose, camera_forward + fwd, left)
+def plate_in_map(pose, camera_forward, fwd, left, camera_left=0.0):
+    """Map position of a QR plate seen `fwd` m ahead / `left` m to the left of the camera.
+
+    camera_forward / camera_left : where the lens sits in the robot frame.  A camera
+    mounted off the centreline biases every plate estimate by that offset, which is
+    the same order as the 58 mm side clearance -> keep it as a parameter and measure it.
+    """
+    return robot_to_map(pose, camera_forward + fwd, camera_left + left)
 
 
 def rack_centre_from_plate(plate_xy, plate_to_center, front_yaw, offset_y=0.0):
