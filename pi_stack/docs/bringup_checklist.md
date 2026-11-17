@@ -158,6 +158,8 @@ ros2 topic echo /lift_state                # 期望回 'up'
 | 货架腿内净宽 | 卷尺，左右腿内侧 | `game_params.yaml` 的接近位姿（> 车宽 0.194 + 0.02） | 0.31 m |
 | 升降行程 | 地面到托板下沿，顶起前后各一次 | `lift_bridge.py` 角度 / `mission_supervisor` 的时间 | 未知 |
 | 货架内净高 | 地面到上面板下沿 | 与机器人 180 mm 限高比 | 未知 |
+
+> 打印版：`pi_stack/docs/field_measurement_sheet.md`（11 项 + 填哪里 + 填完自检）。
 | 四个架中心 | 卷尺从场地内角量 (x, y)，每个架量两个角取中 | `python3 tools/make_game_params.py` 的 `RACK_CENTRES` | 图纸量测 ±25 mm |
 | **码牌横向偏移（逐架）** `rack_<k>_qr_offset_y` | 每个架分别量：牌面中心到架子长轴中线的距离，沿 +y 为正、−y 为负 | `game_params.yaml` 的 `rack_a_qr_offset_y` … `rack_d_qr_offset_y`；四个都填了才不用全局值 | 0（照片看 37% 与 47% 两架不同，**每架单独填**） |
 | 码牌横向偏移（全局兜底）`qr_offset_y` | 只想填一个数时用它 | `make_game_params.py` 的 `QR_OFFSET_Y` | 0 |
