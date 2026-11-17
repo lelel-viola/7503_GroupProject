@@ -1,0 +1,12 @@
+"blurryReflections" off
+"col1" 0.121568627 0.227450980 0.180392157
+"diffuse_factor" 1
+"illum" "model_3.p2a"
+"num_cols" 1
+"reflectivity" 0.34
+"roughness" 0.46
+"specular_color" 1 1 1
+"specular_factor" 0.3
+"swP2M" on
+"sw_shader" greenmediumglossplastic
+"transparency" 0

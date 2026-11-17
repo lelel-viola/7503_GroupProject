@@ -1,0 +1,22 @@
+"SurfaceFinishShaderType" 0
+"blurryReflections" on
+"bumpStrength" 0.0
+"bumpTexture" ""
+"col1" 0.549019608 0.568627451 0.588235294
+"col2" 0.549019608 0.568627451 0.588235294
+"diffuse_factor" 1
+"displacementDistance" 0.0
+"doubleSided" on
+"initTextureHeight" 0.022352
+"initTextureWidth" 0.022352
+"luminousIntensity" 0
+"mtl_ior" 1
+"num_cols" 2
+"reflectivity" 0.38
+"refractionRoughness" 0
+"roughness" 0.3
+"specular_color" 1 1 1
+"specular_factor" 0.72
+"swP2M" on
+"sw_shader" brushedsteel
+"transparency" 0

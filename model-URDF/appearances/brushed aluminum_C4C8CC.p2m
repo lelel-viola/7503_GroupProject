@@ -1,0 +1,23 @@
+"SurfaceFinishShaderType" 0
+"blurryReflections" on
+"bumpIsNormalMap" on
+"bumpStrength" 0.0
+"bumpTexture" ""
+"col1" 0.768627451 0.784313725 0.800000000
+"col2" 0.768627451 0.784313725 0.800000000
+"diffuse_factor" 1
+"displacementDistance" 0.0
+"doubleSided" on
+"initTextureHeight" 0.022352
+"initTextureWidth" 0.022352
+"luminousIntensity" 0
+"mtl_ior" 1
+"num_cols" 2
+"reflectivity" 0.5
+"refractionRoughness" 0
+"roughness" 0.4
+"specular_color" 1 1 1
+"specular_factor" 0.5
+"swP2M" on
+"sw_shader" brushedaluminum
+"transparency" 0
