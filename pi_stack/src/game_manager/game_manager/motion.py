@@ -34,10 +34,18 @@ def plate_in_map(pose, camera_forward, fwd, left):
     return robot_to_map(pose, camera_forward + fwd, left)
 
 
-def rack_centre_from_plate(plate_xy, plate_to_center, front_yaw):
-    """The QR plate sits on the rack's front face; the centre is behind it."""
-    return (plate_xy[0] - plate_to_center * math.cos(front_yaw),
-            plate_xy[1] - plate_to_center * math.sin(front_yaw))
+def rack_centre_from_plate(plate_xy, plate_to_center, front_yaw, offset_y=0.0):
+    """The QR plate sits on the rack's front face; the centre is behind it.
+
+    ``offset_y`` is how far the code is displaced ALONG the front face (rack's long
+    axis, body +y when facing the rack) from the rack's centre line.  On the real
+    racks the plate is clipped to one end of the top board, not centred, so this is
+    not zero; it defaults to 0 and is meant to be measured on site.
+    """
+    nx, ny = math.cos(front_yaw), math.sin(front_yaw)      # out of the front face
+    tx, ty = -ny, nx                                       # along the face (rack +y)
+    return (plate_xy[0] - plate_to_center * nx + offset_y * tx,
+            plate_xy[1] - plate_to_center * ny + offset_y * ty)
 
 
 def strafe_cmd(pose, target, heading, v_max=0.10, k=4.0, tol=0.015, vy_max=0.12):

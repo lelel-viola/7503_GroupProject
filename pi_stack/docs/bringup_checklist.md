@@ -150,7 +150,7 @@ ros2 topic echo /lift_state                # 期望回 'up'
 
 ---
 
-## 6. 量那 7 个数 → 改配置（40 min）
+## 6. 量那 11 个数 → 改配置（40 min）
 
 | 数 | 怎么量 | 量完改哪里 | 现在用的假设值 |
 | --- | --- | --- | --- |
@@ -159,6 +159,10 @@ ros2 topic echo /lift_state                # 期望回 'up'
 | 升降行程 | 地面到托板下沿，顶起前后各一次 | `lift_bridge.py` 角度 / `mission_supervisor` 的时间 | 未知 |
 | 货架内净高 | 地面到上面板下沿 | 与机器人 180 mm 限高比 | 未知 |
 | 四个架中心 | 卷尺从场地内角量 (x, y)，每个架量两个角取中 | `python3 tools/make_game_params.py` 的 `RACK_CENTRES` | 图纸量测 ±25 mm |
+| **码牌横向偏移** `qr_offset_y` | 牌面中心到架子长轴中线的距离，左右各看一眼定符号 | `game_params.yaml` 的 `qr_offset_y`（`make_game_params.py` 里是 `QR_OFFSET_Y`） | 0（照片看约 40–50 mm，**没量就是错的**） |
+| **码牌中心离地高** | 卷尺，牌中心到地面 | `camera_qr.launch.py` 的 `pitch_up`、`qr_node` 的视场 | 0.2325 m（照片估 0.17–0.20 m，低一点就要把相机俯仰调小） |
+| **入架台阶（底板厚度）** | 卡尺量黄色垫板厚度，或推车顶着垫板看会不会卡 | 台阶 > 8 mm 就在入架口贴 3D 打印斜边；同时影响 `v_line` | 0（仿真按平地） |
+| 架内净高 | 底板上面到顶板下沿 | 剪叉行程够不够把架子抬离地 20 mm | 未知 |
 | 轮径 | 卡尺量外径；再推车 10 整圈量总距离 ÷10 得到**有效周长** | `chassis_firmware/components/motor/motor.h` 的 `MOTOR_WHEEL_DIA` / `MOTOR_WHEEL_CIRCLE` | 65.00 mm / 204.2 mm（已按 65 mm 改好） |
 | 轴距/轮距 | 卷尺，轮心到轮心 | `car_motion.h` 的 `ROBOT_APB` | 0.1615 m（已改） |
 

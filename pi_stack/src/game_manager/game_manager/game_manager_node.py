@@ -143,6 +143,9 @@ class GameManager(Node):
         self.declare_parameter('use_docking', True)
         self.declare_parameter('rack_front_yaw', 0.0)      # QR face direction
         self.declare_parameter('plate_to_center', 0.074)   # QR plate -> rack centre
+        # How far the code is clipped off the rack's centre line (along the front
+        # face).  Measured on the real racks: the blue bracket is not centred.
+        self.declare_parameter('qr_offset_y', 0.0)
         self.declare_parameter('camera_forward', 0.12)     # camera x on base_link
         self.declare_parameter('stop_range', 0.30)         # servo stop distance
         self.declare_parameter('lift_offset', 0.0)         # lift centre ahead of base_link
@@ -227,6 +230,7 @@ class GameManager(Node):
         self._rear_tried = set()
         self._spin_target = None
         self._plate_to_center = self._param('plate_to_center')
+        self._qr_offset_y = self._param('qr_offset_y')
         self._camera_forward = self._param('camera_forward')
         self._stop_range = self._param('stop_range')
         self._lift_offset = self._param('lift_offset')
@@ -1165,7 +1169,8 @@ class GameManager(Node):
                                        v_max=self._v_servo)
             if done:
                 dock['centre'] = rack_centre_from_plate(
-                    est, self._plate_to_center, self._face_yaw)
+                    est, self._plate_to_center, self._face_yaw,
+                    self._qr_offset_y)
                 dock['source'] = 'QR'
                 dock['phase'] = 'enter'
                 self._cmd(0.0, 0.0)

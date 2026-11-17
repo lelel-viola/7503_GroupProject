@@ -597,3 +597,16 @@ rsync -a ros2_ws/src/oradar_ros/ ~/lidar_ros_ws/src/   # 包名 oradar_lidar
 `test_config_contract.py` ok、`test_field_layout.py` ok、`test_game_manager_sim.py` **8/8**
 （nominal 109.5 s）、`test_mission_mc.py` **26/26**（8 seed mean 108.6 s）、`tools/preflight.py`
 离线 **9 checks 0 failed**。纯文档/脚本改动，仿真时长与顺序都没变。
+
+### 16.7 现场照片核对：码牌不在正中，架子底下还有一块垫板
+
+11-17 的现场照片（`RACK B` / `RACK C` 特写）暴露了两处与仿真假设的差别：
+
+1. **码牌挂在顶板上的蓝色支架里，偏在一端，还向后倾 ~20–30°**，不是贴在正面中线。
+   倾斜本身不致命——`geometry.py` 用 `SOLVEPNP_IPPE_SQUARE`，倾斜会被解出来（这也是当初
+   不用"像素大小测距"的原因）；但**横向偏移**会让节点算出的架中心整体错位，所以新增参数
+   `qr_offset_y`（`motion.rack_centre_from_plate()` 多了 `offset_y` 项，沿牌面切向平移）。
+   默认 0，现场量完填进 `make_game_params.py` 的 `QR_OFFSET_Y`。
+2. **每个架子下面垫一块薄板（照片看 ~6 mm），机器人要跨过这个台阶才能进架**。仿真按平地算，
+   所以这一项只能在真车上验证：台阶 > 8 mm 就在入架口贴一条斜边，否则剪叉最低位会刮住。
+   已加进 `bringup_checklist.md` 第 6 步的量测表（现在 11 个数）。
