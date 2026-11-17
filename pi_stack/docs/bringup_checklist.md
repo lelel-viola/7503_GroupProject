@@ -164,7 +164,7 @@ ros2 topic echo /lift_state                # 期望回 'up'
 | **码牌横向偏移（逐架）** `rack_<k>_qr_offset_y` | 每个架分别量：牌面中心到架子长轴中线的距离，沿 +y 为正、−y 为负 | `game_params.yaml` 的 `rack_a_qr_offset_y` … `rack_d_qr_offset_y`；四个都填了才不用全局值 | 0（照片看 37% 与 47% 两架不同，**每架单独填**） |
 | 码牌横向偏移（全局兜底）`qr_offset_y` | 只想填一个数时用它 | `make_game_params.py` 的 `QR_OFFSET_Y` | 0 |
 | **码牌中心离地高** | 卷尺，牌中心到地面 | `camera_qr.launch.py` 的 `pitch_up`、`qr_node` 的视场 | 0.2325 m（照片估 0.17–0.20 m，低一点就要把相机俯仰调小） |
-| **入架台阶（底板厚度）** | 卡尺量黄色垫板厚度，或推车顶着垫板看会不会卡 | 台阶 > 8 mm 就在入架口贴 3D 打印斜边；同时影响 `v_line` | 0（仿真按平地） |
+| 入架台阶 | 架子底下那块黄色**是地面贴纸**（现场已确认），架子四条腿直接落地 → 没有台阶 | 仿真按平地即正确，不用改 | 0（正确） |
 | 架内净高 | 底板上面到顶板下沿 | 剪叉行程够不够把架子抬离地 20 mm | 未知 |
 | 轮径 | 卡尺量外径；再推车 10 整圈量总距离 ÷10 得到**有效周长** | `chassis_firmware/components/motor/motor.h` 的 `MOTOR_WHEEL_DIA` / `MOTOR_WHEEL_CIRCLE` | 65.00 mm / 204.2 mm（已按 65 mm 改好） |
 | 轴距/轮距 | 卷尺，轮心到轮心 | `car_motion.h` 的 `ROBOT_APB` | 0.1615 m（已改） |
