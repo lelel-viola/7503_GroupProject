@@ -30,7 +30,7 @@ import sys
 
 FIELD = (3.02, 2.00)
 DEST_ZONE = (0.0, 0.8, 0.3, 1.7)          # x_min, x_max, y_min, y_max
-FOOT_HX, FOOT_HY = 0.1245, 0.107           # measured 0.229 x 0.194 m + 10 mm margin a side
+FOOT_HX, FOOT_HY = 0.1244, 0.1045          # CAR CAD 2026-11-18: 0.229 x 0.189 m + 10 mm a side
 FOOTPRINT = FOOT_HX                        # kept for older callers that want one number
 
 # ----------------------------------------------------------------- measured / estimated data
@@ -57,12 +57,14 @@ QR_OFFSET_Y = 0.0
 # place on every rack (photos: ~37 % vs ~47 % along the board).  Measure each one and
 # put the signed number here; 0.0 falls back to QR_OFFSET_Y.
 QR_OFFSET_PER_RACK = {'A': 0.0, 'B': 0.0, 'C': 0.0, 'D': 0.0}  # QR plate (front face) -> rack centre  (depth / 2 + plate thickness)
-CAMERA_FORWARD = 0.12    # camera x offset from base_link (robot_bringup camera_x)
+CAMERA_FORWARD = 0.1086  # camera optical centre x on base_link (CAR CAD 2026-11-18)
 # Camera -> plate distance at the Nav2 goal.  A single value for every rack: with the
 # corrected centres no approach pose needs to stop closer (see the clearance table).
-APPROACH_RANGE = {'A': 0.30, 'B': 0.30, 'C': 0.30, 'D': 0.30}
+APPROACH_RANGE = {'A': 0.35, 'B': 0.35, 'C': 0.35, 'D': 0.35}
 APPROACH_DY = {'A': 0.0, 'B': 0.0, 'C': 0.0, 'D': 0.0}           # optional sidestep per rack
-STOP_RANGE = 0.30        # visual servo stops when the plate is this far ahead of the camera
+STOP_RANGE = 0.34        # visual servo stops when the plate is this far ahead of the camera
+                         # (the plate is 232 mm up and the camera sits at 132 mm looking level,
+                         #  so anything closer than 0.27 m is above the top of the frame)
 # Rear docking: both faces of a rack carry the same plate, so a rack whose front face is
 # unreadable can be entered from behind.  The robot has to turn 180 deg first, and it may
 # only turn on a pad where the swept disc (0.14 x 0.35 m rack on the fork) touches nothing.

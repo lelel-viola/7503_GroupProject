@@ -40,15 +40,17 @@ def generate_launch_description():
       ]
   )
 
-  # base_link -> lidar. The MS200 sits on the bracket that ships with the kit:
-  # 93 mm of bracket + lidar body (measured from MS200_X1_20221110.stp), so
-  # z = 0.093 m, not the vendor default 0.18 m (that value is for a taller
-  # TurtleBot-style stack). MEASURE yours before the run.
+  # base_link -> lidar.  From the 2026-11-18 CAR CAD (model-URDF/URDF/7503car):
+  # lidar_link sits 0.038 m above base_link and laser_frame another 0.0268 m up,
+  # i.e. 0.0648 m above base_link.  The scan plane is 0.117 m above the floor
+  # because base_link is 0.0522 m up (wheel radius 0.0324 + axle offset 0.0198).
+  # The vendor default (0.18 m) is for a taller TurtleBot stack; the old 0.093 m
+  # was the height above the FLOOR, not above base_link.
   base_link_to_laser_tf_node = Node(
     package='tf2_ros',
     executable='static_transform_publisher',
     name='base_link_to_base_laser',
-    arguments=['0','0','0.093','0','0','0','base_link','lidar']
+    arguments=['0','0','0.0648','0','0','0','base_link','lidar']
   )
 
 

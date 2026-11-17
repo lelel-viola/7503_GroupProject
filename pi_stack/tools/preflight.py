@@ -176,9 +176,9 @@ def check_config(repo: str, rep: Report) -> dict:
         hx = max(abs(float(p[0])) for p in foot)
         hy = max(abs(float(p[1])) for p in foot)
         rep.expect(
-            abs(hx - 0.1245) < 0.005 and abs(hy - 0.107) < 0.005,
+            abs(hx - 0.1244) < 0.005 and abs(hy - 0.1045) < 0.005,
             "footprint",
-            f"{2 * hx * 1000:.0f} x {2 * hy * 1000:.0f} mm (expected 249 x 214)",
+            f"{2 * hx * 1000:.0f} x {2 * hy * 1000:.0f} mm (expected 249 x 209 from the CAR CAD)",
         )
     else:
         rep.fail("footprint", "missing from the local costmap")

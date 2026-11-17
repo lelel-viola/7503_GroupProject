@@ -11,7 +11,7 @@ This test pins the few numbers that must agree across files:
 
   * AMCL models holonomic motion, DWB is allowed to command vy;
   * the footprint Nav2 uses is the measured rectangle, the same one make_game_params
-    and the sim use (0.229 x 0.194 m + 10 mm a side), and robot_radius is not also set;
+    and the sim use (0.229 x 0.189 m + 10 mm a side, CAR CAD), and robot_radius is not also set;
   * the generated game_params.yaml still carries the order, the rack table, the rear
     pads and the "no spin unless docking from the back" switches.
 
@@ -89,13 +89,13 @@ def main():
         check(str(exc), False)
 
     # ---- 2. footprint ------------------------------------------------------
-    want = (f'"[[-{mgp.FOOT_HX:.4f}, -{mgp.FOOT_HY:.3f}], [-{mgp.FOOT_HX:.4f}, {mgp.FOOT_HY:.3f}], '
-            f'[{mgp.FOOT_HX:.4f}, {mgp.FOOT_HY:.3f}], [{mgp.FOOT_HX:.4f}, -{mgp.FOOT_HY:.3f}]]"')
+    want = (f'"[[-{mgp.FOOT_HX:.4f}, -{mgp.FOOT_HY:.4f}], [-{mgp.FOOT_HX:.4f}, {mgp.FOOT_HY:.4f}], '
+            f'[{mgp.FOOT_HX:.4f}, {mgp.FOOT_HY:.4f}], [{mgp.FOOT_HX:.4f}, -{mgp.FOOT_HY:.4f}]]"')
     n_foot = nav2.count(want)
     check('both costmaps use the measured footprint', n_foot == 2, f'{n_foot} of 2 match')
     check('no robot_radius next to footprint', not re.search(r'^\s*robot_radius\s*:', nav2, re.M))
     check('sim and generator agree on the footprint halves',
-          abs(mgp.FOOT_HX - 0.1245) < 1e-9 and abs(mgp.FOOT_HY - 0.107) < 1e-9,
+          abs(mgp.FOOT_HX - 0.1244) < 1e-9 and abs(mgp.FOOT_HY - 0.1045) < 1e-9,
           f'{mgp.FOOT_HX} x {mgp.FOOT_HY}')
 
     # ---- 3. game params ----------------------------------------------------
@@ -125,6 +125,24 @@ def main():
             check(f'rack {k} table matches the generator', ok, f'yaml ({gx}, {gy})')
         except AssertionError as exc:
             check(str(exc), False)
+
+    # --- camera geometry from the 2026-11-18 CAR CAD.  The camera optical centre is
+    # 0.1086 m ahead of base_link, 0.0795 m up (0.1317 m above the floor) and looks
+    # straight along +x.  Sitting closer than ~0.27 m to a 0.2325 m plate puts it above
+    # the top of the frame, so the approach standoff must stay well clear of that.
+    try:
+        cam = number(game, 'camera_forward', 'game_params')
+        check('camera_forward is the measured 0.1086 m', abs(cam - 0.1086) < 2e-3, f'{cam} m')
+        stop = number(game, 'stop_range', 'game_params')
+        check('the servo does not drive into the blind band', stop >= 0.28, f'stop_range {stop} m')
+        rail = read(os.path.join(ROOT, '..', 'ros2_ws', 'src', 'oradar_ros', 'launch',
+                                 'ms200_scan.launch.py'))
+        tf = re.search(r"arguments=\['0','0','([0-9.]+)'", rail)
+        check('lidar TF is 0.0648 m above base_link (the CAD value)', 
+              tf is not None and abs(float(tf.group(1)) - 0.0648) < 1e-3,
+              f'z={tf.group(1) if tf else "missing"}')
+    except (AssertionError, AttributeError) as exc:
+        check(str(exc), False)
 
     check('rear docking is on and every rack has a pad',
           'rear_dock_enabled: true' in game

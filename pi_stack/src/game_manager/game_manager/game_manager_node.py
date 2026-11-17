@@ -146,7 +146,7 @@ class GameManager(Node):
         # How far the code is clipped off the rack's centre line (along the front
         # face).  Measured on the real racks: the blue bracket is not centred.
         self.declare_parameter('qr_offset_y', 0.0)
-        self.declare_parameter('camera_forward', 0.12)     # camera x on base_link
+        self.declare_parameter('camera_forward', 0.1086)   # camera optical centre x on base_link
         self.declare_parameter('stop_range', 0.30)         # servo stop distance
         self.declare_parameter('lift_offset', 0.0)         # lift centre ahead of base_link
         self.declare_parameter('stage_distance', 0.35)
@@ -171,6 +171,11 @@ class GameManager(Node):
         self.declare_parameter('spin_tol', 0.05)
         self.declare_parameter('dock_timeout', 25.0)
         self.declare_parameter('servo_acquire_timeout', 2.5)
+        # Blind-band escape: camera at 0.132 m looking level, plate at ~0.232 m, so the
+        # plate leaves the top of the frame from closer than ~0.27 m.  Back off once.
+        self.declare_parameter('dock_backoff_speed', 0.08)   # reverse speed [m/s]
+        self.declare_parameter('dock_backoff_time', 1.4)     # 0.11 m at 0.08 m/s
+        self.declare_parameter('dock_backoff_after', 0.8)    # wait, then back off
         self.declare_parameter('v_servo', 0.08)
         self.declare_parameter('v_line', 0.10)
         self.declare_parameter('v_exit', 0.12)
@@ -241,6 +246,9 @@ class GameManager(Node):
         self._stage_distance = self._param('stage_distance')
         self._dock_timeout = self._param('dock_timeout')
         self._servo_acquire_timeout = self._param('servo_acquire_timeout')
+        self._backoff_speed = self._param('dock_backoff_speed')
+        self._backoff_time = self._param('dock_backoff_time')
+        self._backoff_after = self._param('dock_backoff_after')
         self._v_servo = self._param('v_servo')
         self._v_line = self._param('v_line')
         self._v_exit = self._param('v_exit')
@@ -979,6 +987,7 @@ class GameManager(Node):
         self._dock.update({
             'phase': 'servo', 'letter': letter, 'plates': [], 'last_det_ns': 0,
             'seen': False, 'last_seen': self._secs(),
+            'backoff_until': None, 'backoff_done': False,
             'centre': (self._param(f'rack_{key}_cx'),
                        self._param(f'rack_{key}_cy')),
             'heading': wrap(self._face_yaw + math.pi),
@@ -1186,8 +1195,24 @@ class GameManager(Node):
             return
 
         # not enough QR geometry yet
-        self._cmd(0.0, 0.0)
+        if dock['backoff_until'] is not None and now < dock['backoff_until']:
+            # The plate sits ~0.23 m up and the camera looks level from 0.13 m, so from
+            # closer than ~0.27 m it is above the top of the frame.  AMCL can park us
+            # inside that band: back out once and look again instead of losing the rack.
+            self._cmd(-self._backoff_speed, 0.0)
+            return
         waited = now - (dock['last_seen'] if dock['seen'] else dock['t0'])
+        if (self._geometry_seen and not dock['backoff_done']
+                and waited > self._backoff_after):
+            dock['backoff_done'] = True
+            dock['backoff_until'] = now + self._backoff_time
+            dock['last_seen'] = now          # restart the acquisition clock
+            self.get_logger().warn(
+                f'rack {dock["letter"]}: plate not in frame; backing off '
+                f'{self._backoff_speed * self._backoff_time:.2f} m and looking again')
+            self._cmd(0.0, 0.0)
+            return
+        self._cmd(0.0, 0.0)
         if waited > self._servo_acquire_timeout:
             if self._geometry_seen:
                 # The scanner works, but THIS rack's plate is not in view: the robot

@@ -113,7 +113,8 @@ ros2 run rviz2 rviz2                # 加 LaserScan，看墙是不是直的
 - [ ] 把车放在场地一角，正面离墙 1.000 m：`/scan` 正前方那束应为 1.00 ± 0.02 m。
 - [ ] **TF 检查（最容易漏）**：`ros2 run tf2_ros tf2_echo base_link lidar` 必须一直有输出。
       这个变换由厂商 `oradar_lidar` 的 `ms200_scan.launch.py` 发布，本仓库把它从 0.18 m 改成
-      **0.093 m**（MS200 支架 + 机体实测）；没有它，`/scan` 进不了代价地图，Nav2 会"有雷达但不动"。
+      **0.0648 m**（= 扫描面离地 0.117 m 减去 base_link 离地 0.0522 m，取自整车 CAD）；
+      没有它，`/scan` 进不了代价地图，Nav2 会"有雷达但不动"。
 - [ ] 如果左右镜像 → 雷达装反了，在 launch 里加 180° 的 yaw 修正（别改 URDF）。
 - [ ] 如果"最近的回波"永远 0.3 m → `laser_min` 设太大，见
       `pi_stack/src/robot_navigation/config/nav2_params.yaml:16,19`。
@@ -163,7 +164,7 @@ ros2 topic echo /lift_state                # 期望回 'up'
 | 四个架中心 | 卷尺从场地内角量 (x, y)，每个架量两个角取中 | `python3 tools/make_game_params.py` 的 `RACK_CENTRES` | 图纸量测 ±25 mm |
 | **码牌横向偏移（逐架）** `rack_<k>_qr_offset_y` | 每个架分别量：牌面中心到架子长轴中线的距离，沿 +y 为正、−y 为负 | `game_params.yaml` 的 `rack_a_qr_offset_y` … `rack_d_qr_offset_y`；四个都填了才不用全局值 | 0（照片看 37% 与 47% 两架不同，**每架单独填**） |
 | 码牌横向偏移（全局兜底）`qr_offset_y` | 只想填一个数时用它 | `make_game_params.py` 的 `QR_OFFSET_Y` | 0 |
-| **码牌中心离地高** | 卷尺，牌中心到地面 | `camera_qr.launch.py` 的 `pitch_up`、`qr_node` 的视场 | 0.2325 m（照片估 0.17–0.20 m，低一点就要把相机俯仰调小） |
+| **码牌中心离地高** | 卷尺，牌中心到地面 | 仿真 `tests/sim_harness.py` 的 `PLATE_Z`；也决定"最近能在多远处看见牌" | 0.2325 m。**这个数最要紧**：相机光心离地只有 0.132 m 且水平朝前，牌越高等价于"必须站得越远"——牌 0.2325 m 时 0.27 m 以内就出画了（节点已加自动退让，但站位仍按 0.35 m 设计） |
 | 入架台阶 | 架子底下那块黄色**是地面贴纸**（现场已确认），架子四条腿直接落地 → 没有台阶 | 仿真按平地即正确，不用改 | 0（正确） |
 | 架内净高 | 底板上面到顶板下沿 | 剪叉行程够不够把架子抬离地 20 mm | 未知 |
 | 轮径 | 卡尺量外径；再推车 10 整圈量总距离 ÷10 得到**有效周长** | `chassis_firmware/components/motor/motor.h` 的 `MOTOR_WHEEL_DIA` / `MOTOR_WHEEL_CIRCLE` | 65.00 mm / 204.2 mm（已按 65 mm 改好） |

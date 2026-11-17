@@ -29,24 +29,26 @@ DEST = (0.0, 0.8, 0.3, 1.7)
 RACK_DX, RACK_DY = 0.14, 0.35
 LEG = 0.02
 LEG_X, LEG_Y = RACK_DX / 2 - LEG / 2, RACK_DY / 2 - LEG / 2      # leg centres
-PLATE_Z, CAM_Z, CAM_FWD, PITCH = 0.2325, 0.17, 0.12, 0.10
+# from the 2026-11-18 CAR CAD (model-URDF/URDF/7503car): camera_optical_frame sits at
+# base_link (0.1086, 0, 0.0795), base_link is 0.0522 m above the ground, and the optical
+# axis is base_link +x with rpy (-90,0,-90) -> pitch 0, i.e. the camera looks level.
+PLATE_Z, CAM_Z, CAM_FWD, PITCH = 0.2325, 0.1317, 0.1086, 0.0
 HFOV, QR_SIDE = 1.0, 0.05
 FX = 320.0 / math.tan(HFOV / 2)
-# Chassis half-extents, measured on the SolidWorks model (base_link.STL is 200 x 138 mm,
-# the wheels add 14.5 mm on each side in x and 28 mm in y -> 229 x 194 mm overall).
-# The old 0.15 / 0.13 modelled a 300 x 260 mm box, i.e. 40 % too wide, and made the
-# docking lanes look narrower than they are.
-CHASSIS_HX, CHASSIS_HY = 0.1145, 0.097
+# Chassis half-extents from the 2026-11-18 CAR CAD: base_link mesh 200 x 138 mm, wheel
+# mesh 64.88 mm dia x 35 mm wide, wheel joints at (+-0.082, +-0.0795) with the mesh
+# centre pulled 2.5 mm inboard -> the outer skin is 229 x 189 mm.
+CHASSIS_HX, CHASSIS_HY = 0.1144, 0.0945
 # radius swept by an in-place spin: bare chassis vs carrying a 0.14 x 0.35 m rack
 SPIN_R_EMPTY = math.hypot(CHASSIS_HX, CHASSIS_HY)           # 0.150 m
 SPIN_R_LOADED = math.hypot(RACK_DY / 2, RACK_DX / 2)        # 0.189 m
 # Nav2 planning footprint = measured robot (0.229 x 0.194 m) + 10 mm padding per side,
 # i.e. the same numbers as src/robot_navigation/config/nav2_params.yaml.
-FOOT_X, FOOT_Y = 0.1245, 0.107
+FOOT_X, FOOT_Y = 0.1244, 0.1045
 # How far the chassis centre must stay from a rack box when planning a route: one half
 # width of the planning footprint, so a route that clears this cannot cut a rack corner.
 PATH_INFLATE = 0.11            # 圆近似，只用来外扩候选绕行点
-PATH_HX, PATH_HY = 0.1245, 0.107   # 车体半宽半长（含每边 1 cm 安全边）
+PATH_HX, PATH_HY = 0.1244, 0.1045   # 车体半宽半长（含每边 1 cm 安全边）
 START_PLATE = (2.30, 1.00)     # START post, QR faces +x
 END_PLATE = (0.10, 1.00)       # END frame on the destination wall, QR faces +x
 ROBOT_START = (2.72, 1.00, math.pi)
@@ -620,8 +622,13 @@ class World:
                 continue
             if abs(math.atan2(left, fwd_h)) > 0.40:
                 continue
+            # Pi Camera Module 3, 4:3 -> horizontal 66 deg, vertical 52 deg, i.e. the
+            # plate leaves the top of the frame beyond 0.454 rad.  The gate keeps 77 %
+            # of that: with the real camera (132 mm above the floor, looking level) a
+            # 232 mm plate sits at 0.32 rad from our 0.30 m standoff, so the margin is
+            # thin and the number is worth watching (see FIX_NOTES 17.2).
             elev = math.atan2(pz - CAM_Z, fwd_h) - PITCH
-            if abs(elev) > 0.30:
+            if abs(elev) > 0.40:
                 continue
             los = math.atan2(cy - py, cx - px)
             if abs(wrap(los - nyaw)) > math.radians(55):
