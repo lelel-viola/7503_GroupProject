@@ -234,6 +234,10 @@ class GameManager(Node):
         self._face_yaw = self._front_yaw     # face being docked to (flips at the back)
         self._spin_back_at_pad = False      # SPIN_BACK: reached the pad, may turn
         self._rear_enabled = self._param('rear_dock_enabled')
+        # When a rack is lifted from its back face the base points +x.  Keeping that
+        # heading all the way to the slot (reversing in) saves a 180 deg spin per
+        # rack; None means "drop the usual way round" (nose towards -x).
+        self._drop_yaw = None
         self._spin_w = self._param('spin_w')
         self._spin_tol = self._param('spin_tol')
         self._rear_tried = set()
@@ -456,6 +460,7 @@ class GameManager(Node):
         self._next_rack()
 
     def _next_rack(self):
+        self._drop_yaw = None
         if self._mission_timed_out():
             self._finish('mission timeout')
             return
@@ -920,13 +925,34 @@ class GameManager(Node):
     def _begin_spin_back(self):
         """After a rear dock: reverse to the pad, then turn back to the front face."""
         nxt = self._queue[0] if self._queue else None
+        if nxt is None:
+            # Last rack: drop it without turning.  The END plate sits behind the camera
+            # at that point, but SPIN_END turns the base at the standoff - where nothing
+            # is carried and the spot is clear - so it costs the same and is safer.
+            pose = self._get_pose()
+            if pose is not None:
+                self._drop_yaw = (0.0 if abs(wrap(pose.yaw)) < math.pi / 2
+                                  else self._front_yaw + math.pi)
+            self.get_logger().info(
+                'last rack: dropping without turning; SPIN_END will do the final turn')
+            self._drive_to_destination()
+            return
         if nxt is not None and self._param(f'rack_{nxt.lower()}_prefer_back'):
             # The next rack is taken from the back too: the base already points the
-            # right way, so there is nothing to spin.  Drive to the slot (heading +
-            # independent) and keep going.
+            # right way, so there is nothing to spin.  Keep that heading through the
+            # drop (the robot reverses into the slot) instead of turning 180 deg at
+            # every pad, which is what makes the whole rear chain cost one spin only.
             self._spin_back_at_pad = False
+            pose = self._get_pose()
+            if pose is not None:
+                # Keep the heading the base already has: nose-out (0) if it points +x,
+                # otherwise the usual nose-in.  The hook ends on the slot centre either
+                # way, so only the approach direction changes.
+                self._drop_yaw = (0.0 if abs(wrap(pose.yaw)) < math.pi / 2
+                                  else self._front_yaw + math.pi)
             self.get_logger().info(
-                f'next rack {nxt} is taken from the back as well; no spin needed')
+                f'next rack {nxt} is taken from the back as well; no spin needed '
+                f'(dropping nose-out at yaw {self._drop_yaw:+.2f})')
             self._drive_to_destination()
             return
         pad = self._rear_pose(self._current_rack)
@@ -1012,8 +1038,11 @@ class GameManager(Node):
         self._set_state(EXIT_SLOT)
         if not self._begin_dock('exit'):
             return
+        # s runs along `heading`, so leaving the slot towards +x is -stage when the
+        # nose points -x and +stage when it points +x (a nose-out drop).
+        out = 1.0 if abs(wrap(yaw)) < math.pi / 2 else -1.0
         self._dock.update({'centre': (x, y), 'heading': yaw,
-                           's_goal': -self._stage_distance,
+                           's_goal': out * self._stage_distance,
                            'speed': self._v_exit})
 
     def _dock_finished(self, ok):
@@ -1282,16 +1311,22 @@ class GameManager(Node):
             index = self._slot_index
             if index is None:
                 index = len(self._delivered) % len(self._destination_points)
-            return self._destination_points[index]
+            x, y, yaw = self._destination_points[index]
+            if self._drop_yaw is not None:
+                yaw = self._drop_yaw
+            return (x, y, yaw)
         return (self._param('destination_x'),
                 self._param('destination_y'),
                 self._param('destination_yaw'))
 
     def _staging_pose(self):
-        """Pose `stage_distance` m behind the drop pose (in front of the slot)."""
+        """Pose `stage_distance` m in front of the slot (+x side).
+
+        Always on the +x side: that is the only way into the destination zone, and a
+        rear-docked rack is delivered by backing in from there without turning.
+        """
         x, y, yaw = self._destination_pose()
-        return (x - self._stage_distance * math.cos(yaw),
-                y - self._stage_distance * math.sin(yaw), yaw)
+        return (x + self._stage_distance, y, yaw)
 
     def _recent_rack_qr(self, letter):
         entry = self._rack_qr_cache.get(letter)

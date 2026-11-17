@@ -224,6 +224,7 @@ python3 tools/render_mission.py --scenario nav-refusals --out nav.mp4         # 
 python3 tools/render_mission.py --scenario lift-fault   --out lift.mp4        # 升降不响应，报警倒车
 python3 tools/render_mission.py --scenario rear-dock    --out rear.mp4        # C 的正面码不可读，绕到背面转 180°
 python3 tools/render_mission.py --scenario alphabetical --out alpha.mp4       # 按 A→B→C→D 走，和默认顺序比时间（规则不要求顺序）
+python3 tools/render_mission.py --scenario dfront-rear-rest --out rearrest.mp4 # D 正面、转一次、C/A/B 全背面
 #   投放槽位按距离自动挑（FIX_NOTES §15），所以字母序只比默认慢约 6 s
 ```
 
