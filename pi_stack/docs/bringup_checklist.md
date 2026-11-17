@@ -157,7 +157,7 @@ ros2 topic echo /lift_state                # 期望回 'up'
 | 二维码边长 | 卡尺量黑框外沿 | `camera_qr.launch.py` 的 `qr_side` | 0.050 m |
 | 货架腿内净宽 | 卷尺，左右腿内侧 | `game_params.yaml` 的接近位姿（> 车宽 0.194 + 0.02） | 0.31 m |
 | 升降行程 | 地面到托板下沿，顶起前后各一次 | `lift_bridge.py` 角度 / `mission_supervisor` 的时间 | 未知 |
-| 货架内净高 | 地面到上面板下沿（架子没有底板，这块就是剪叉顶的面） | **车能不能开进去就看这个**；与机器人 180 mm 限高比 | 未知 |
+| 货架内净高 | 地面到上面板下沿 | 与机器人 180 mm 限高比 | 未知 |
 
 > 打印版：`pi_stack/docs/field_measurement_sheet.md`（11 项 + 填哪里 + 填完自检）。
 | 四个架中心 | 卷尺从场地内角量 (x, y)，每个架量两个角取中 | `python3 tools/make_game_params.py` 的 `RACK_CENTRES` | 图纸量测 ±25 mm |
