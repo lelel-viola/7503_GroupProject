@@ -52,7 +52,11 @@ RACK_WIDTH = 0.35        # y extent, legs included
 PLATE_TO_CENTER = 0.074
 # How far the code sits off the rack's centre line, along the front face.  0 = centred.
 # The real racks clip the plate to one end of the top board: measure and put the number here.
-QR_OFFSET_Y = 0.0  # QR plate (front face) -> rack centre  (depth / 2 + plate thickness)
+QR_OFFSET_Y = 0.0
+# The printed holder clips into a slot on the top board; that slot is not in the same
+# place on every rack (photos: ~37 % vs ~47 % along the board).  Measure each one and
+# put the signed number here; 0.0 falls back to QR_OFFSET_Y.
+QR_OFFSET_PER_RACK = {'A': 0.0, 'B': 0.0, 'C': 0.0, 'D': 0.0}  # QR plate (front face) -> rack centre  (depth / 2 + plate thickness)
 CAMERA_FORWARD = 0.12    # camera x offset from base_link (robot_bringup camera_x)
 # Camera -> plate distance at the Nav2 goal.  A single value for every rack: with the
 # corrected centres no approach pose needs to stop closer (see the clearance table).
@@ -232,6 +236,9 @@ def write_yaml(path, centres, d):
     w('    rack_front_yaw: 0.0          # direction the QR face points to (0 = +x, towards START)')
     w(f'    plate_to_center: {fmt(PLATE_TO_CENTER)}       # QR plate -> rack centre [m]')
     w(f'    qr_offset_y: {fmt(QR_OFFSET_Y)}           # code clipped off-centre along the face [m]')
+    for _k in ORDER:
+        w(f'    rack_{_k.lower()}_qr_offset_y: {fmt(QR_OFFSET_PER_RACK.get(_k, 0.0))}'
+          f'   # per-rack override (0 = global)')
     w(f'    camera_forward: {fmt(CAMERA_FORWARD)}         # camera x on base_link [m] (robot_bringup camera_x)')
     w(f'    stop_range: {fmt(STOP_RANGE)}             # servo stops with the plate this far ahead of the camera [m]')
     w('    lift_offset: 0.0             # lift centre ahead of base_link centre [m]')

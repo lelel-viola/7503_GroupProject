@@ -610,3 +610,18 @@ rsync -a ros2_ws/src/oradar_ros/ ~/lidar_ros_ws/src/   # 包名 oradar_lidar
 2. **每个架子下面垫一块薄板（照片看 ~6 mm），机器人要跨过这个台阶才能进架**。仿真按平地算，
    所以这一项只能在真车上验证：台阶 > 8 mm 就在入架口贴一条斜边，否则剪叉最低位会刮住。
    已加进 `bringup_checklist.md` 第 6 步的量测表（现在 11 个数）。
+
+### 16.8 每架一个码牌位置：`rack_<k>_qr_offset_y`
+
+第二张俯视照片里把四个架都拍全了，码牌支架**不是同一位置**：RACK D 差不多在长边正中
+（约 47 %），RACK C 明显偏到一端（约 37 %，相当于 −35 mm）。一个全局 `qr_offset_y` 只能
+对准其中一个，另外三架的中心就会偏 30–40 mm——而货架两侧的净空本来只有 58 mm。
+
+所以偏移改成两层：
+
+- `qr_offset_y`：全局兜底值（`make_game_params.py` 里的 `QR_OFFSET_Y`）；
+- `rack_<k>_qr_offset_y`：逐架覆盖，**非 0 就用它**（节点里 `_qr_offset()` 判断），由
+  `QR_OFFSET_PER_RACK` 写出。
+
+四个都是 0 时行为与上一版完全一致（8/8、26/26 复跑通过），量完哪一架就把那一架填上。
+`bringup_checklist.md` 第 6 步的"码牌横向偏移"也拆成逐架一行 + 全局一行。

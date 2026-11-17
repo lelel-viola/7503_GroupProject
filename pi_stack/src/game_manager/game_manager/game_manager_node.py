@@ -155,6 +155,10 @@ class GameManager(Node):
         # spins 180 deg there (the only rotation in the mission) and docks backwards.
         # Rear pads are generated per rack; declare them so the YAML overrides apply.
         for _k in RACK_LETTERS:
+            # The printed holder clips into a slot on the top board, and that slot is
+            # not in the same place on every rack -> per-rack offset that overrides the
+            # global qr_offset_y (0.0 = fall back to the global value).
+            self.declare_parameter(f'rack_{_k.lower()}_qr_offset_y', 0.0)
             self.declare_parameter(f'rack_{_k.lower()}_rear_x', 0.0)
             self.declare_parameter(f'rack_{_k.lower()}_rear_y', 0.0)
             self.declare_parameter(f'rack_{_k.lower()}_rear_yaw', 0.0)
@@ -1170,7 +1174,7 @@ class GameManager(Node):
             if done:
                 dock['centre'] = rack_centre_from_plate(
                     est, self._plate_to_center, self._face_yaw,
-                    self._qr_offset_y)
+                    self._qr_offset(self._current_rack))
                 dock['source'] = 'QR'
                 dock['phase'] = 'enter'
                 self._cmd(0.0, 0.0)
@@ -1291,6 +1295,11 @@ class GameManager(Node):
                 self.get_logger().error(
                     f'bad destination point {chunk!r}, expected "x,y,yaw"')
         return points
+
+    def _qr_offset(self, letter):
+        """Lateral offset of the code on THIS rack (0 = use the global value)."""
+        per = self._param(f'rack_{letter.lower()}_qr_offset_y')
+        return per if abs(per) > 1e-9 else self._qr_offset_y
 
     def _param(self, name):
         return float(self.get_parameter(name).value)
