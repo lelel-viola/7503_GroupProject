@@ -163,6 +163,6 @@ ros2 launch game_manager game_manager.launch.py
 | 传感器启动 | 15 s | 30 s |
 | START -> 货架 A | 9.7 s | 15 s |
 | 货架 -> 投放区 | 9.1 s | 15 s |
-| 完整任务 | 97 s | 150 s |
+| 完整任务 | 120.8 s | 150 s |
 
 如果现场运行超过 150 秒，先提高 `nav2_params.yaml` 里的速度限制（`max_vel_x`、`max_speed_xy`），再考虑改动货架顺序：场地只有 3 m 宽，大部分时间都花在行驶上。

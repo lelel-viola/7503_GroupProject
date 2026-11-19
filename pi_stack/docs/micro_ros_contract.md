@@ -18,7 +18,7 @@ ESP32 固件必须提供什么，树莓派软件栈（Nav2 + `game_manager`）�
 树莓派栈使用 `map -> odom -> base_link -> {lidar, camera}`。
 
 * `/odom` 必须带 `header.frame_id: odom` 和 `child_frame_id: base_link`。
-* ESP32 **不必**广播 TF。真车上启动 `robot_bringup` 时加 `publish_odom_tf:=true`，它会把 `/odom` 转成 `odom -> base_link`（`robot_bringup/odom_to_tf.py`）。
+* ESP32 **不必**广播 TF。真车上启动 `robot_bringup` 时加 `publish_odom_tf:=true`，它会把 `/odom` 转成 `odom -> base_link`（`robot_bringup/scripts/odom_to_tf.py`）。
 * **不要**同时运行 `fake_base` 和 `odom_to_tf`：两者会广播同一个变换。
 * 如果固件自己广播 `odom -> base_link`，就保持 `publish_odom_tf:=false`。
 

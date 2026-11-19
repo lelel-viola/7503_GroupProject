@@ -1,3 +1,7 @@
+> **这份是早期（Group4 阶段）的流程，已不是比赛用的那份。**
+> 现在照 [`RUN_GUIDE.md`](../RUN_GUIDE.md) 走；这里保留只为查历史命令
+> （`team_proj2_pkg`、`car_nav`、turtlebot3 仿真都不参与比赛）。
+
 ## Group4 Build and Start car node, navigation node and lidar node
 ### 1. Build car node and navigation node
 ```bash
