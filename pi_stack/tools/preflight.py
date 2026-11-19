@@ -112,9 +112,9 @@ def check_config(repo: str, rep: Report) -> dict:
     order = str(node.get("rack_order", ""))
     racks = [token for token in order.split(",") if token.strip()]
     rep.expect(
-        racks == ["D", "C", "A", "B"],
+        racks == ["A", "B", "C", "D"],
         "rack_order",
-        f"{order or '(missing)'} (expected D,C,A,B — see FIX_NOTES §13)",
+        f"{order or '(missing)'} (expected A,B,C,D — see FIX_NOTES §19)",
     )
 
     rep.expect(

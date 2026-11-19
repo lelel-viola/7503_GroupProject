@@ -131,10 +131,14 @@ def main():
           f'mission_result = {w.done_reason!r}')
     check('it retried before giving up (3 up attempts + the safety down)',
           w.lift_ignored == 4, f'{w.lift_ignored} lift_cmd messages')
+    # The first rack depends on rack_order, so the back-out end point has to be
+    # measured against that rack, not against a hard-coded x.
+    first = str(BASE['rack_order']).split(',')[0].strip().upper()
     check('it backs out and never reaches the drop zone',
-          w.robot.x > 1.5 and len(w.racks_in_zone()) == 0,
-          f'robot ended at ({w.robot.x:.2f}, {w.robot.y:.2f}); BACK_OUT ran '
-          f'before DONE (open loop in the fake world: cmd_vel moves nothing)')
+          w.robot.x > TRUE[first][0] + 0.10 and len(w.racks_in_zone()) == 0,
+          f'robot ended at ({w.robot.x:.2f}, {w.robot.y:.2f}) after failing on rack '
+          f'{first} at x {TRUE[first][0]:.2f}; BACK_OUT ran before DONE '
+          f'(open loop in the fake world: cmd_vel moves nothing)')
 
     # ---------------------------------------------------------------- 6 placement
     group('6) racks placed off the drawing (Gaussian per axis)')

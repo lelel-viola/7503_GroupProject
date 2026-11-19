@@ -30,7 +30,7 @@ game_manager:
     lift_retries: 2
     # Nav2 refusals to ride out per leg before dropping that rack.
     nav_retries: 2
-    rack_order: "D,C,A,B"
+    rack_order: "A,B,C,D"
     require_end_qr: true
     end_qr_stops_mission: false
     strict_rack_match: true
@@ -48,10 +48,10 @@ game_manager:
     rack_front_yaw: 0.0          # direction the QR face points to (0 = +x, towards START)
     plate_to_center: 0.0740       # QR plate -> rack centre [m]
     qr_offset_y: 0.0000           # code clipped off-centre along the face [m]
-    rack_d_qr_offset_y: 0.0000   # per-rack override (0 = global)
-    rack_c_qr_offset_y: 0.0000   # per-rack override (0 = global)
     rack_a_qr_offset_y: 0.0000   # per-rack override (0 = global)
     rack_b_qr_offset_y: 0.0000   # per-rack override (0 = global)
+    rack_c_qr_offset_y: 0.0000   # per-rack override (0 = global)
+    rack_d_qr_offset_y: 0.0000   # per-rack override (0 = global)
     camera_forward: 0.1086         # camera x on base_link [m] (robot_bringup camera_x)
     stop_range: 0.3400             # servo stops with the plate this far ahead of the camera [m]
     lift_offset: 0.0             # lift centre ahead of base_link centre [m]
@@ -77,28 +77,10 @@ game_manager:
     destination_points: "0.200,0.520,3.1416; 0.200,1.480,3.1416; 0.550,0.520,3.1416; 0.550,1.480,3.1416"
 
     # Nominal rack centres (fallback for docking) and Nav2 approach poses.
-    rack_d_cx: 1.8350
-    rack_d_cy: 0.6210
-    rack_d_x: 2.3680
-    rack_d_y: 0.6210
-    rack_d_yaw: 3.1416
-    # rear dock: pad behind the rack where the 180 deg spin is clear
-    rack_d_rear_x: 1.3610
-    rack_d_rear_y: 0.7410
-    rack_d_rear_yaw: 0.0000
-    rack_c_cx: 1.1350
-    rack_c_cy: 1.4600
-    rack_c_x: 1.6680
-    rack_c_y: 1.4600
-    rack_c_yaw: 3.1416
-    # rear dock: pad behind the rack where the 180 deg spin is clear
-    rack_c_rear_x: 0.6610
-    rack_c_rear_y: 1.4600
-    rack_c_rear_yaw: 0.0000
     rack_a_cx: 1.3340
     rack_a_cy: 0.3210
     rack_a_x: 1.8670
-    rack_a_y: 0.3210
+    rack_a_y: 0.2210
     rack_a_yaw: 3.1416
     # rear dock: pad behind the rack where the 180 deg spin is clear
     rack_a_rear_x: 0.8600
@@ -113,3 +95,21 @@ game_manager:
     rack_b_rear_x: 1.4610
     rack_b_rear_y: 1.6100
     rack_b_rear_yaw: 0.0000
+    rack_c_cx: 1.1350
+    rack_c_cy: 1.4600
+    rack_c_x: 1.6680
+    rack_c_y: 1.4600
+    rack_c_yaw: 3.1416
+    # rear dock: pad behind the rack where the 180 deg spin is clear
+    rack_c_rear_x: 0.6610
+    rack_c_rear_y: 1.4600
+    rack_c_rear_yaw: 0.0000
+    rack_d_cx: 1.8350
+    rack_d_cy: 0.6210
+    rack_d_x: 2.3680
+    rack_d_y: 0.6210
+    rack_d_yaw: 3.1416
+    # rear dock: pad behind the rack where the 180 deg spin is clear
+    rack_d_rear_x: 1.3610
+    rack_d_rear_y: 0.7410
+    rack_d_rear_yaw: 0.0000

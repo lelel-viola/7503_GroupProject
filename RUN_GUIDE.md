@@ -7,7 +7,7 @@
 
 | 内容 | 状态 |
 | --- | --- |
-| 状态机按 D→C→A→B 取货（顺序由 `tools/order_study.py` 选，见 FIX_NOTES §13）、钻进货架、抬起、送到槽位、放下、倒出 | ✅ 假世界 8 场景 + 蒙特卡洛 26 项断言全通过（真代码，假 ROS/Nav2/相机） |
+| 状态机按 A→B→C→D 取货（字母序，见 FIX_NOTES §19；`tools/order_study.py` 显示 D→C→A→B 快约 6 s，规则不要求顺序）、钻进货架、抬起、送到槽位、放下、倒出 | ✅ 假世界 8 场景 + 蒙特卡洛 26 项断言全通过（真代码，假 ROS/Nav2/相机） |
 | Nav2 / AMCL 按麦轮全向配置（`OmniMotionModel`、`max_vel_y 0.20`）、footprint 用实测矩形 | ✅ `tests/test_config_contract.py` 守着；改回差速、改大 footprint 都会报红 |
 | 二维码解码 + 距离/偏移（`solvePnP`） | ✅ 合成图测过，0.45 m 内误差 < 1 cm（5 cm 的码，640x480） |
 | 货架坐标、左右、二维码边长、升降方向、车宽 vs 货架腿间距 | ⚠ **估计值，必须现场核对**（第 3 节） |

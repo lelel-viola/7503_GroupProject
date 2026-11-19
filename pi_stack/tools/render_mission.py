@@ -37,8 +37,10 @@ SCENARIOS = {
     # C's front plate is unreadable: the robot has to drive round the back and spin there
     'rear-dock': dict(seed=8, blind={('C', 'front')},
                       params=dict(rack_scan_timeout=6.0, rack_qr_cache_time=0.0)),
-    # 按字母序 A->B->C->D 走，用来和默认的 D->C->A->B 对比（规则并不要求顺序）
+    # 字母序就是默认（FIX_NOTES §19），保留这个名字方便旧命令继续能用
     'alphabetical': dict(seed=1, params=dict(rack_order='A,B,C,D')),
+    # 对照用：规则允许的非字母序里最快的一种，比字母序快约 11 s
+    'dcab': dict(seed=1, params=dict(rack_order='D,C,A,B')),
     # 同上但顺序改成 D->A->C->B（A 最近、C 在北、B 在东北）
     'dfront-rear-acb': dict(seed=1, params=dict(
         rack_order='D,A,C,B',

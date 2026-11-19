@@ -61,7 +61,12 @@ CAMERA_FORWARD = 0.1086  # camera optical centre x on base_link (CAR CAD 2026-11
 # Camera -> plate distance at the Nav2 goal.  A single value for every rack: with the
 # corrected centres no approach pose needs to stop closer (see the clearance table).
 APPROACH_RANGE = {'A': 0.35, 'B': 0.35, 'C': 0.35, 'D': 0.35}
-APPROACH_DY = {'A': 0.0, 'B': 0.0, 'C': 0.0, 'D': 0.0}           # optional sidestep per rack
+# Optional sidestep per rack.  A needs one: its station sits 0.30 m south of D and
+# the car is 0.209 m wide, so the nominal gap to D's leg is only 20 mm - less than
+# the 50 mm Nav2 arrival error, and in A-B-C-D order D is still standing when A is
+# picked.  Parking 0.10 m further south keeps the wall clearance at 0.117 m and
+# leaves 0.12 m to D; the mecanum servo closes the 0.10 m sideways on the way in.
+APPROACH_DY = {'A': -0.10, 'B': 0.0, 'C': 0.0, 'D': 0.0}
 STOP_RANGE = 0.34        # visual servo stops when the plate is this far ahead of the camera
                          # (the plate is 232 mm up and the camera sits at 132 mm looking level,
                          #  so anything closer than 0.27 m is above the top of the frame)
@@ -75,13 +80,16 @@ REAR_PAD_BACK = 0.474    # pad distance behind the rack centre: 0.074 + 0.40 app
 STAGE_DISTANCE = 0.35
 # Drop centres, filled in this order.  Rack footprint stays inside the zone.
 SLOTS = [(0.20, 0.52), (0.20, 1.48), (0.55, 0.52), (0.55, 1.48)]
-# Visiting order.  With the footprint matching the real car every one of the 24
-# permutations delivers four racks, so the order is picked purely on time:
-# `tools/order_study.py --seeds 5` puts D-B-A-C at 149.1 s against 161.1 s for
-# D-B-C-A (the order that looked necessary while the 0.32 m box was still in use -
-# that box, not the real robot, overlapped D's near corner at A's approach pose).
-# D-C-A-B is the quickest of the 24 (tools/order_study.py) and keeps clear of the legs.
-ORDER = ['D', 'C', 'A', 'B']
+# Visiting order.  The course rules do NOT require a particular order (only the
+# number of racks inside the destination area is scored), but the team runs the
+# alphabetical order A-B-C-D, so that is the default here.  For the record, the
+# order sweep (tools/order_study.py) is:
+#   D,C,A,B 109.5 s   D,C,B,A 109.5 s   A,D,C,B 110.5 s   D,A,C,B 111.5 s
+#   A,B,C,D 115.8 s (this one)          C,D,A,B 118.2 s (slowest)
+# Alphabetical costs about 6 s because the first two racks go into the two far
+# slots and every later trip has to pass them; the slot picker keeps C in the
+# north row and D in the south row so no trip crosses the field diagonally.
+ORDER = ['A', 'B', 'C', 'D']
 
 
 def rack_box(cx, cy):

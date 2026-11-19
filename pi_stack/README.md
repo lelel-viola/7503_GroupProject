@@ -196,7 +196,7 @@ source install/setup.bash
 | MS200 雷达 | 正常，`/scan` 10 Hz |
 | 统一传感器 bringup | 正常，一条命令启动三个节点 |
 | 比赛状态机 | 已在 dry-run 和 Nav2 下测试（4 个货架，得分 20） |
-| 场地图上的 Nav2 | 正常：`desk_mode` 排练 4 个货架 112.2 秒（27/53/80/110 s 送达），得分 20（按整车 CAD 的相机几何） |
+| 场地图上的 Nav2 | 正常：`desk_mode` 排练 4 个货架 120.8 秒（27/65/90/119 s 送达，字母序），得分 20（按整车 CAD 的相机几何） |
 | 可视化 | RViz 配置 `rviz/field.rviz`（`--rviz`）；Foxglove 桥接端口 8765（`--foxglove`） |
 | Cartographer（仅雷达） | 已安装；建图和 pbstream -> pgm 已在桌面上验证 |
 | slam_toolbox | 已安装；需要轮式里程计，底盘到位前不可用 |
