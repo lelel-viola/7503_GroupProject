@@ -165,6 +165,16 @@ def draw_frame(snap, scenario, total):
     d.line([sx(0), sy(0), sx(3.02), sy(0), sx(3.02), sy(2.0), sx(0), sy(2.0), sx(0), sy(0)],
            fill=WALL, width=7, joint='curve')
 
+    # ---- START and END plates (the organisers' own codes: the mission does not
+    #      begin until START is read, and does not finish until END is read)
+    for label, (px, py) in (('START QR', H.START_PLATE), ('END QR', H.END_PLATE)):
+        cx, cy = sx(px + 0.03), sy(py)
+        d.rectangle([cx - 4, cy - 12, cx + 4, cy + 12], fill=(255, 255, 255, 255),
+                    outline=(60, 60, 60, 255), width=2)
+        d.line([cx - 3, cy - 5, cx + 3, cy + 5], fill=(60, 60, 60, 255), width=1)
+        d.line([cx - 3, cy + 5, cx + 3, cy - 5], fill=(60, 60, 60, 255), width=1)
+        d.text((cx + 7, cy + 14), label, font=f_small, fill=(70, 70, 70, 255))
+
     # ---- camera cone (drawn under the racks so the field stays readable)
     rx, ry, ryaw = snap['robot']
     cone = [(sx(rx), sy(ry))]

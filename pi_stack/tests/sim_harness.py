@@ -49,7 +49,11 @@ FOOT_X, FOOT_Y = 0.1244, 0.1045
 # width of the planning footprint, so a route that clears this cannot cut a rack corner.
 PATH_INFLATE = 0.11            # 圆近似，只用来外扩候选绕行点
 PATH_HX, PATH_HY = 0.1244, 0.1045   # 车体半宽半长（含每边 1 cm 安全边）
-START_PLATE = (2.30, 1.00)     # START post, QR faces +x
+# The two plates the organisers put out themselves.  Both are ESTIMATES: the
+# start post stands just outside the start zone, the END plate somewhere on the
+# destination side.  Measure both (centre x/y and plate height) with
+# docs/field_measurement_sheet.md section 4 and change these two lines.
+START_PLATE = (2.30, 1.00)     # START post, QR faces +x, plate centre 0.15 m up
 END_PLATE = (0.10, 1.00)       # END frame on the destination wall, QR faces +x
 ROBOT_START = (2.72, 1.00, math.pi)
 
