@@ -39,7 +39,7 @@ SCENARIOS = {
                       params=dict(rack_scan_timeout=6.0, rack_qr_cache_time=0.0)),
     # 字母序就是默认（FIX_NOTES §19），保留这个名字方便旧命令继续能用
     'alphabetical': dict(seed=1, params=dict(rack_order='A,B,C,D')),
-    # 对照用：规则允许的非字母序里最快的一种，比字母序快约 11 s
+    # 仅作对照：字母序是课程强制，这个场景跑出来好看但不合规，别拿去比赛演示
     'dcab': dict(seed=1, params=dict(rack_order='D,C,A,B')),
     # 同上但顺序改成 D->A->C->B（A 最近、C 在北、B 在东北）
     'dfront-rear-acb': dict(seed=1, params=dict(
@@ -316,10 +316,22 @@ def main():
     ap.add_argument('--out', required=True)
     ap.add_argument('--fps', type=int, default=25)
     ap.add_argument('--crf', type=int, default=23)
+    ap.add_argument('--allow-noncompliant', action='store_true',
+                    help='render a scenario that does NOT use the mandatory '
+                         'alphabetical order (comparison only, never for the submission)')
     args = ap.parse_args()
 
     if shutil.which('ffmpeg') is None:
         sys.exit('ffmpeg not on PATH')
+
+    # The course requires A-B-C-D.  Two scenarios exist only to show what the
+    # cheaper orders would look like, so they refuse to render by default.
+    order = (SCENARIOS[args.scenario].get('params') or {}).get('rack_order')
+    if order and [t.strip() for t in str(order).split(',')] != ['A', 'B', 'C', 'D'] \
+            and not args.allow_noncompliant:
+        sys.exit(f'{args.scenario} uses rack_order={order}, which breaks the '
+                 f'mandatory alphabetical order. Pass --allow-noncompliant if you '
+                 f'only want a comparison clip. See FIX_NOTES 19.5.')
 
     snaps, world = capture(args.scenario)
     # keep the trail: rebuild it as we go (cheap, avoids storing it per snapshot)

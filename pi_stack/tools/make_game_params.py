@@ -80,16 +80,19 @@ REAR_PAD_BACK = 0.474    # pad distance behind the rack centre: 0.074 + 0.40 app
 STAGE_DISTANCE = 0.35
 # Drop centres, filled in this order.  Rack footprint stays inside the zone.
 SLOTS = [(0.20, 0.52), (0.20, 1.48), (0.55, 0.52), (0.55, 1.48)]
-# Visiting order.  The course rules do NOT require a particular order (only the
-# number of racks inside the destination area is scored), but the team runs the
-# alphabetical order A-B-C-D, so that is the default here.  For the record, the
-# order sweep (tools/order_study.py) is:
-#   D,C,A,B 109.5 s   D,C,B,A 109.5 s   A,D,C,B 110.5 s   D,A,C,B 111.5 s
-#   A,B,C,D 115.8 s (this one)          C,D,A,B 118.2 s (slowest)
-# Alphabetical costs about 6 s because the first two racks go into the two far
-# slots and every later trip has to pass them; the slot picker keeps C in the
-# north row and D in the south row so no trip crosses the field diagonally.
+# Visiting order -- MANDATORY alphabetical A-B-C-D (course requirement, told to
+# the team; the written brief never spells it out, which is exactly why the
+# guard below exists).  Do not reorder: a non-alphabetical run is a rule breach,
+# even though the sweep (tools/order_study.py) shows D-C-A-B would be cheaper:
+#   D,C,A,B 115.6 s   A,B,C,D 120.8 s (this one, with the A approach offset)
+# Alphabetical costs ~5 s because the first two racks go into the two far slots
+# and every later trip has to pass them; the slot picker keeps C in the north row
+# and D in the south row so no trip crosses the field diagonally.
 ORDER = ['A', 'B', 'C', 'D']
+if ORDER != ['A', 'B', 'C', 'D']:
+    raise SystemExit(
+        "rack_order must be alphabetical A,B,C,D: the course requires it. "
+        "See docs/FIX_NOTES.md section 19.")
 
 
 def rack_box(cx, cy):

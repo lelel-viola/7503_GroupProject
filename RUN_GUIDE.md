@@ -7,7 +7,7 @@
 
 | 内容 | 状态 |
 | --- | --- |
-| 状态机按 A→B→C→D 取货（字母序，见 FIX_NOTES §19；`tools/order_study.py` 显示 D→C→A→B 快约 6 s，规则不要求顺序）、钻进货架、抬起、送到槽位、放下、倒出 | ✅ 假世界 8 场景 + 蒙特卡洛 26 项断言全通过（真代码，假 ROS/Nav2/相机） |
+| 状态机按 **A→B→C→D 字母序**取货（课程强制，见 FIX_NOTES §19；`make_game_params.py` 与 `test_config_contract.py` 都会拒绝非字母序）、钻进货架、抬起、送到槽位、放下、倒出 | ✅ 假世界 8 场景 + 蒙特卡洛 26 项断言全通过（真代码，假 ROS/Nav2/相机） |
 | Nav2 / AMCL 按麦轮全向配置（`OmniMotionModel`、`max_vel_y 0.20`）、footprint 用实测矩形 | ✅ `tests/test_config_contract.py` 守着；改回差速、改大 footprint 都会报红 |
 | 二维码解码 + 距离/偏移（`solvePnP`） | ✅ 合成图测过，0.45 m 内误差 < 1 cm（5 cm 的码，640x480） |
 | 货架坐标、左右、二维码边长、升降方向、车宽 vs 货架腿间距 | ⚠ **估计值，必须现场核对**（第 3 节） |
@@ -223,10 +223,11 @@ python3 tools/render_mission.py --scenario slow-0.7x    --out slow.mp4        # 
 python3 tools/render_mission.py --scenario nav-refusals --out nav.mp4         # Nav2 连拒三次
 python3 tools/render_mission.py --scenario lift-fault   --out lift.mp4        # 升降不响应，报警倒车
 python3 tools/render_mission.py --scenario rear-dock    --out rear.mp4        # C 的正面码不可读，绕到背面转 180°
-python3 tools/render_mission.py --scenario alphabetical --out alpha.mp4       # 按 A→B→C→D 走，和默认顺序比时间（规则不要求顺序）
-python3 tools/render_mission.py --scenario dfront-rear-rest --out rearrest.mp4  # D 正面、转一次、C/A/B 全背面（122.0 s）
-python3 tools/render_mission.py --scenario dfront-rear-acb  --out rearacb.mp4    # 同上但 C→A→B 顺序（117.7 s）
-#   投放槽位按距离自动挑（FIX_NOTES §15），所以字母序只比默认慢约 6 s
+python3 tools/render_mission.py --scenario alphabetical --out alpha.mp4       # 字母序 A→B→C→D，与 nominal 相同（课程强制顺序）
+python3 tools/render_mission.py --scenario dcab         --out dcab.mp4        # 仅对照：非字母序，不合规，别拿去演示
+python3 tools/render_mission.py --scenario dfront-rear-rest --out rearrest.mp4  # D 正面、转一次、C/A/B 全背面（字母序，120.8 s 量级）
+python3 tools/render_mission.py --scenario dfront-rear-acb  --out rearacb.mp4    # 仅对照：D,A,C,B 顺序，不合规
+#   投放槽位按距离自动挑（FIX_NOTES §15）
 ```
 
 上面这些都把 ROS 换成假的（跑得飞快，但换不进真实 QoS、`cv_bridge`、OpenCV 编译选项）。上真车前再跑一次真图测试，两步各开一个终端：

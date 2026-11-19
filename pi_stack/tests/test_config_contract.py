@@ -103,6 +103,13 @@ def main():
     check('rack order in game_params is the generated one',
           bool(m) and m.group(1).split(',') == mgp.ORDER,
           (m.group(1) if m else 'missing'))
+    # The course requires alphabetical, so freeze it: a stale yaml that still
+    # says D,C,A,B (or a hand edit) must fail here, not on the field.
+    check('rack order is alphabetical A,B,C,D (course requirement)',
+          bool(m) and [t.strip() for t in m.group(1).split(',')] == ['A', 'B', 'C', 'D'],
+          (m.group(1) if m else 'missing'))
+    check('generator itself refuses a non-alphabetical order',
+          mgp.ORDER == ['A', 'B', 'C', 'D'], str(mgp.ORDER))
 
     try:
         sweep = number(game, 'rack_scan_sweep_w', 'game_params')
