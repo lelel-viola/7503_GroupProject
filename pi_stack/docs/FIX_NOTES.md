@@ -816,3 +816,46 @@ link 的网格包围盒搬到 `base_link` 坐标系，得到六个量（完整�
 
 §18 的表（109.5 / 112.2 / 114.6 / 146.5 s）是 2026-11-18 换相机几何**之前**测的，只能看
 相对关系，绝对值以本节为准。
+
+## 20. 2026-11-20 第三次全仓审计：URDF 包在 ROS 2 里根本加载不了
+
+### 20.1 事实
+
+团队后来上传了 `model-URDF/`（`CAR_Assembly.SLDASM` + 导出的 URDF 包）。导出质量很好：
+11 个 link、10 个 joint、每个 link 带质量与惯量、`camera_link` / `camera_optical` /
+`lidar_link` / `laser_frame` / `lift_reference_link` 全都有，数值与我量的一致
+（相机光心 (0.10855, 0, 0.0795)、雷达 0.038+0.0268、升降面 z 0.077 + 网格顶 0.04575）。
+
+**但它是 ROS 1 包，而且和旧包重名：**
+
+| 项 | `model-URDF/URDF/7503car` | `models/7503car` |
+|---|---|---|
+| 格式 | catkin（`buildtool_depend catkin`、`CATKIN_PACKAGE_SHARE_DESTINATION`） | catkin |
+| 包名 | `7503car` | `7503car` |
+| link 数 | 11（含相机/雷达/升降/树莓派） | 5（车体 + 四轮） |
+| launch | `display.launch`、`gazebo.launch` 是 **ROS 1 XML**（`$(find …)`） | 同上 |
+| ROS 2 可用性 | **不能**：catkin 包 colcon 不构建；且 ROS 2 包名不允许数字开头 | **不能** |
+
+后果：
+
+1. `pi_stack` 里**没有任何地方发 `robot_description`**，RViz 看不到车；相机/雷达/升降的坐标全靠
+   `robot_bringup.launch.py` 与 `ms200_scan.launch.py` 里手写的 static TF。
+2. 两个包同名 `7503car`，`package://7503car/meshes/...` 解析到哪个取决于 ament 索引顺序；新包用
+   `.dae`、旧包只有 `.stl`，解析到旧包时 RViz 直接报找不到网格。
+3. 根 README 原来写"`display.launch` / `gazebo.launch` 可直接看车"——是错的，已改。
+
+### 20.2 修法（按代价从小到大）
+
+1. **最小**：保持现状，文档写清"URDF 只作为设计资料提交，不参与运行"（现在 README 与本节就是这么写的）。
+2. **推荐**：把新包转成 ROS 2 ament 包并改名 `car_description`（ROS 2 包名不能数字开头，也不该和
+   旧包重名）——`package.xml` 换 format 3、`CMakeLists.txt` 用 `ament_cmake` + `install(DIRECTORY …)`、
+   新增 `launch/display.launch.py`（`robot_state_publisher` + `rviz2`），删除两个 ROS 1 launch，
+   旧包 `models/7503car` 归档或删除。然后在 `robot_bringup.launch.py` 里用它发 `robot_description`
+   并**删掉手写的那两条 static TF**（否则同一变换被广播两次，TF 会抖）。
+3. 顺手可做：`measure_cad.py` 的 DAE 解析 bug（把所有 `float_array` 当顶点，得出 2 m 立方体）。
+
+### 20.3 常见误解
+
+- "URDF 里有相机 link，所以 RViz 里应该能看见相机坐标"——只有在 `robot_description` 被
+  `robot_state_publisher` 读进去时成立，与文件在不在仓库无关。
+- "catkin 包在 ROS 2 里 colcon 也能建，因为都叫 CMake"——不能，`find_package(catkin)` 直接失败。

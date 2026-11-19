@@ -13,8 +13,8 @@ HKU 2026–27 Semester A · DASE7503 Robotics Systems Integration 组项目。
 | `pi_stack/` | 树莓派 5 上的 ROS 2 Jazzy 软件：`qr_scanner`、`robot_bringup`、`game_manager`、`robot_navigation`（SLAM / Nav2 配置与地图）、`tools/`；一条 `start_match.sh` 起全场 |
 | `chassis_firmware/` | ESP-IDF + micro-ROS 底盘固件：`cmd_vel` → 电机 PID、编码器 `odom` 回传、舵机；`src/car_ws/keyboard_teleop` 是键盘遥控节点 |
 | `ros2_ws/` | 组里旧工作区：`car_nav`（导航节点）、`my_amcl_localization`、`oradar_ros`（MS200 雷达驱动，包名 `oradar_lidar`）、`qr_camera_probe`（相机台架脚本，原 `qr_scanner`，改名避免与比赛节点同名）、`team_proj2_pkg`（URDF + 四轮控制器 + 键盘遥控）。比赛只跑 `pi_stack/` |
-| `models/7503car/` | SolidWorks 导出的 URDF 包（`urdf/`、`meshes/`、`textures/`），`display.launch` / `gazebo.launch` 可直接看车 |
-| `model-URDF/` | 桌面 CAR 的完整 SolidWorks 文件夹。打开 `CAR_Assembly.SLDASM` 查看总装，零件按部件分目录，`appearances/` 存放外观，`URDF/` 存放本次随附导出包 |
+| `models/7503car/` | **旧的** SolidWorks 导出 URDF 包（5 个 link：车体 + 四轮），ROS 1 catkin 格式；只在早期的 `team_proj2_pkg` 流程里用过，现在是历史文件 |
+| `model-URDF/` | 桌面 CAR 的完整 SolidWorks 文件夹（`CAR_Assembly.SLDASM` 总装 + 分部件零件 + `appearances/`）。`URDF/7503car/` 是随附的导出包：11 link / 10 joint / 带质量惯量 / `camera_link`、`lidar_link`、`lift_reference_link` 齐全，但**目前是 ROS 1 catkin 格式**，ROS 2 里不能直接 `launch`（见 `pi_stack/docs/FIX_NOTES.md` §20） |
 | `assets/qr_decode_logs/` | 两轮比赛现场跑 `qr_scanner` 的**终端截图**（first_round 5 张、second_round 6 张），用来回溯当时的识别情况；不是码牌图案，见该目录 `README.md` |
 | `pi_stack/tests/` | 不依赖 ROS 的测试：状态机假世界仿真（8 场景）、蒙特卡洛（26 项）、货架坐标、Nav2 配置契约、二维码位姿解算、节点冒烟 |
 | `pi_stack/docs/hardware.md` | 硬件清单、板子烧的是哪版固件、odom 刻度怎么标定（来自课程材料与厂商教程） |
