@@ -967,3 +967,30 @@ Node.__init__() missing 1 required keyword-only argument: 'executable'
 - 桌面没有货架，`RACKA_4X6M` 是 supervisor 发的合成码；真实对接要等架子和码在相机前。
 - 4 核 Pi 上跑全套 Nav2 + 相机，load average 到 11；`/camera/image_raw` 被挤到 3–9 Hz。
   真机需要裁剪可选的 Nav2 server，这条还没做。
+
+## 24. 2026-11-20 键盘遥控（web teleop）＋ fake_base 其实是差速模型
+
+用户要"用本电脑键盘控制小车"。笔记本没装 ROS，所以在 Pi 上起一个小网页：
+新增 `pi_stack/tools/web_teleop.py`（`ThreadingHTTPServer` + rclpy），
+浏览器按键 → `POST /keys` → 20 Hz 发 `/cmd_vel`。死手开关 0.5 s、`--vmax` 钳制、
+`--dry-run` 不发布。文档见 `RUN_GUIDE.md` §6.5。
+
+顺带发现 `pi_stack/src/robot_navigation/scripts/fake_base.py` 是**差速**积分：
+
+```python
+self._x += self._vx * math.cos(self._yaw) * dt
+self._y += self._vx * math.sin(self._yaw) * dt     # linear.y 被整条丢掉
+```
+
+也就是说桌面排练里 `game_manager` 发的所有横向指令（终场横移到 END 牌、
+`_scan_strafe` 找码横扫）在 `--desk` 下**一动都不动**，而 odom 看起来完全正常。
+这是仿真看不出来、只有真机会暴露的一类偏差。已改成麦轮全向积分：
+
+```python
+c, s = math.cos(self._yaw), math.sin(self._yaw)
+self._x += (self._vx * c - self._vy * s) * dt
+self._y += (self._vx * s + self._vy * c) * dt
+```
+
+并把 `odom.twist.twist.linear.y` 填上。实测（Pi，`--desk`）：`vy=+0.14` 连续 2 s，
+世界系 y 由 1.00 → 0.93（车头朝 −x，body +y 对应 world −y，符号正确）。

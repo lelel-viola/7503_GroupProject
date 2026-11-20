@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Desk-test stand-in for the robot base.
 
-Integrates /cmd_vel with a differential-drive model and publishes /odom plus
-the odom -> base_link TF.  This lets Nav2, AMCL and game_manager be exercised
+Integrates /cmd_vel with a **holonomic (mecanum) model** and publishes /odom
+plus the odom -> base_link TF.  The chassis is a four-wheel mecanum, so
+`linear.y` is a real command: `game_manager` strafes sideways on the terminal
+approach and while sweeping for a rack QR.  Ignoring `linear.y` (a
+differential-drive stand-in does exactly that) makes those strafes silently do
+nothing and hides real bugs from the desk rehearsal.  This lets Nav2, AMCL and game_manager be exercised
 end to end before the micro-ROS chassis exists; it must never be started on
 the real robot, where the firmware owns /odom.
 
@@ -51,6 +55,7 @@ class FakeBase(Node):
         self._yaw = self.get_parameter('initial_yaw').value
 
         self._vx = 0.0
+        self._vy = 0.0
         self._wz = 0.0
         self._last_cmd = self.get_clock().now()
         self._last_time = self.get_clock().now()
@@ -65,6 +70,7 @@ class FakeBase(Node):
 
     def _on_cmd_vel(self, msg: Twist):
         self._vx = msg.linear.x
+        self._vy = msg.linear.y
         self._wz = msg.angular.z
         self._last_cmd = self.get_clock().now()
 
@@ -73,6 +79,7 @@ class FakeBase(Node):
 
         if (now - self._last_cmd).nanoseconds / 1e9 > self._cmd_timeout:
             self._vx = 0.0
+            self._vy = 0.0
             self._wz = 0.0
 
         dt = (now - self._last_time).nanoseconds / 1e9
@@ -81,8 +88,14 @@ class FakeBase(Node):
             return
 
         self._yaw += self._wz * dt
-        self._x += self._vx * math.cos(self._yaw) * dt
-        self._y += self._vx * math.sin(self._yaw) * dt
+        # Body-frame -> world-frame rotation, keeping both translation axes:
+        #   x_world =  vx*cos(yaw) - vy*sin(yaw)
+        #   y_world =  vx*sin(yaw) + vy*cos(yaw)
+        # Without the vy terms a strafe command produces no motion at all, and
+        # the odometry looks correct while the robot never moves sideways.
+        c, s = math.cos(self._yaw), math.sin(self._yaw)
+        self._x += (self._vx * c - self._vy * s) * dt
+        self._y += (self._vx * s + self._vy * c) * dt
 
         quat_z = math.sin(self._yaw / 2.0)
         quat_w = math.cos(self._yaw / 2.0)
@@ -99,6 +112,7 @@ class FakeBase(Node):
         odom.pose.pose.orientation.z = quat_z
         odom.pose.pose.orientation.w = quat_w
         odom.twist.twist.linear.x = self._vx
+        odom.twist.twist.linear.y = self._vy
         odom.twist.twist.angular.z = self._wz
         # Modest covariance so AMCL trusts the motion model without treating
         # this as ground truth.

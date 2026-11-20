@@ -177,6 +177,37 @@ ros2 topic echo /qr_detected                 # 起点前能读到 START
 
 节奏：假世界里 4 个货架在约 26 / 52 / 78 / 107 s 送达（可见性图最短路 + 全程不转向、只在货架背面原地转 180° + 对接时停掉 Nav2），全程 110 s，余量约 70 s。真车慢的话先调高 `v_servo`、`v_line`，再考虑 DWB 的 `max_vel_x`（现在 0.25 m/s）。
 
+## 6.5 用笔记本键盘手动开（web teleop）
+
+不需要在 Windows 上装 ROS：`tools/web_teleop.py` 在树莓派上起一个网页，
+键盘事件走 HTTP，节点在树莓派上发 `/cmd_vel`。
+
+```bash
+# 树莓派上
+python3 pi_stack/tools/web_teleop.py              # 打印 http://<pi-ip>:8080/
+python3 pi_stack/tools/web_teleop.py --vmax 0.10  # 更慢
+python3 pi_stack/tools/web_teleop.py --dry-run    # 只打印不发布
+```
+
+浏览器打开那个地址，按键：
+
+| 键 | 动作 | 键 | 动作 |
+|---|---|---|---|
+| `w` / ↑ | 前进 | `s` / ↓ | 后退 |
+| `a` / ← | 左横移 | `d` / → | 右横移 |
+| `q` | 左转 | `e` | 右转 |
+| 空格 | 立即停 | 滑条 | 20%–100% 速度 |
+
+三条安全机制：**死手开关**（0.5 s 收不到按键就发 0）、**上限钳制**
+（`--vmax` 默认 0.20 m/s，低于 DWB 的 `max_vel_x 0.25`）、**页面显示实际发布的指令**
+而不是你按的键。
+
+两个注意：
+
+- 现在只有树莓派时，`/cmd_vel` 由 `robot_navigation` 的 `fake_base` 消费，
+  动的是虚拟车（`/odom` 会变）。烧好 micro-ROS 固件后，同一张页面直接开真轮子。
+- **不要在任务运行时用它**：`game_manager` 也在发 `/cmd_vel`，两边会打架。
+
 ## 7. 出问题时
 
 | 现象 | 多半是 |
