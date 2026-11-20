@@ -146,6 +146,20 @@ ros2 topic pub -r 10 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.1}}"   # �
 ```
 如果 `/odom_raw` 的时间戳仍然不对，不用担心：`odom_to_tf` 默认用树莓派时钟打戳（`use_pi_clock:=true`）。
 
+## 7.7 标定相机内参（10 分钟，一次就够）
+
+`camera_ros` 在没人给它 `camera_info` 时会发全 0 的 K，`qr_node` 于是回退到
+`hfov = 1.0 rad`（57°），而 CM3 实际约 66° —— 距离会系统性偏大约 15%，而对接控制器
+servo 的正是这个距离。做法见 `pi_stack/docs/hardware.md` 的"怎么标"：
+
+```bash
+python3 pi_stack/tools/camera_calibrate.py --capture 40    # 举着板子晃 30–60 秒
+python3 pi_stack/tools/camera_calibrate.py --calibrate     # 写 ~/.ros/camera_info/camera.yaml
+```
+
+打印 `assets/calibration/chessboard_9x6_25mm_A4.png` 时**必须 100% 比例**，打完量一个方格是不是 25.0 mm。
+`RMS < 0.6 px` 才算过；写完重启 `camera_node`，`/camera/camera_info` 里 `k[0]` 就会是 ~1500 而不是 0。
+
 ## 5. 上场运行
 
 1. 机器人放在**起点区中心** (x = 2.72, y = 1.00)，**车头朝目的区**（AMCL 初始位姿就是这个，写在 `nav2_params.yaml` 里）。

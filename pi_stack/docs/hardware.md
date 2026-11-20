@@ -101,6 +101,28 @@ AMCL 会把粒子往错误方向拉。仿真里看不到（仿真用 `v*dt` 积�
 - **棋盘格标定一次**：给出真实的 `fx, fy, cx, cy`，写进 launch 的 `camera_info_url`。
   标定之后距离误差比 FOV 估算小一个量级（仿真里 0.45 m 处 fwd 误差 0.9 cm，是理想内参）。
 
+### 怎么标（`pi_stack/tools/camera_calibrate.py`）
+
+棋盘格：`assets/calibration/chessboard_9x6_25mm_A4.png`，**9×6 内角、25.0 mm 方格、A4**。
+打印时必须 **100% 比例**（打印对话框里关掉"适应页面"），打出来后用钢尺量一个方格：
+不足 25.0 mm 就把实测值传给 `--square-mm`，否则焦距会按比例偏掉。
+
+```bash
+# 1) 举着板子在相机前晃 30–60 秒：远近都来一遍、四角都要、倾斜 30–45°、别出画
+python3 pi_stack/tools/camera_calibrate.py --capture 40
+
+# 2) 拟合，写 ~/.ros/camera_info/camera.yaml（camera_ros 默认就读这个）
+python3 pi_stack/tools/camera_calibrate.py --calibrate
+```
+
+关键看两个数：`RMS reprojection error` 要 **< 0.6 px**（大于这个数就重拍），
+`fx, fy` 两个应相差 < 1%。写完重启 `camera_node`，`/camera/camera_info` 就有真 K 了，
+`qr_node` 不再打 `falling back to hfov`。
+
+合成图自检（不用相机就能验工具本身）：用 12 张透视变换过的棋盘格图跑 `--calibrate`，
+真值 `fx=1500` 时恢复出 **1500.17 / 1500.58**，`cx,cy = 643.9 / 361.3`（真值 640/360），
+RMS 0.20 px。
+
 ## 整车实测（2026-11-18 上传的 CAR CAD）
 
 来源：组仓库 `model-URDF/`（`CAR_Assembly.SLDASM` + `URDF/7503car`，含 11 个 link 的 URDF 与 STL/DAE 网格）。

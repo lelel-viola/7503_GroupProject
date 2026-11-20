@@ -1086,3 +1086,50 @@ Nav2 影响有限（`v_line 0.10`，只有入槽最后 0.3 m 用低速）。
 `serial_firmware` 新增 `W <motor 1..4> <speed>`：单独驱动一个轮子（标定/Y 型台架用）。
 注意**四轮落地时相互拖拽**（单独驱动 M2，M1 也会被带着转 375 计数），
 所以按轮标定必须把车架空；架空前先用整机直行数据判断，本轮就是这么定案的。
+
+## 27. 2026-11-20 相机标定工具（`camera_calibrate.py`）＋ 棋盘格图
+
+### 27.1 为什么必须标
+`camera_ros` 没有人给它 `camera_info` 时发全 0 的 K，`qr_scanner/qr_node.py`
+的 `_on_info()` 于是走 `hfov` 回退（默认 1.0 rad ≈ 57°），真机 CM3 是 ~66°（1.15 rad）。
+qrcode 的 `fwd` 是由"牌在画面里的像素宽 × 标称边长"这类几何反推的，
+内参错 9–15 % 就是距离错 9–15 % —— 而对接控制器 servo 的正是 `fwd`。
+面板上表现为"对接总是差 5–8 cm，怎么看都不准"。
+
+### 27.2 交付了什么
+- `assets/calibration/chessboard_9x6_25mm_A4.png`：9×6 内角、25.0 mm 方格、300 dpi、
+  A4（3507×2480 px），图上有 `PRINT AT 100%` 与实测提示。
+- `pi_stack/tools/camera_calibrate.py`：
+  - `--capture N`：订阅 `/camera/image_raw`，`findChessboardCorners(9, 6)`
+    + `cornerSubPix`，只存"棋盘占画面 > 2 %"的帧到 `~/dase7503/calib/frame_XXX.png`；
+  - `--calibrate`：`cv2.calibrateCamera(..., flags=CALIB_FIX_K3)`，打印
+    `fx, fy, cx, cy`、畸变、HFOV/VFOV、RMS，写 `~/.ros/camera_info/camera.yaml`
+    （CameraInfoManager 格式，含 `projection_matrix`）。
+  - 只用 OpenCV + numpy，不引入 scipy；`camera_info_url` 的默认值就是这个路径，
+    所以**不需要改 launch**，重启 `camera_node` 即可生效。
+
+### 27.3 工具本身怎么验的（没占用真机时间）
+在 Pi 上做合成自检：从棋盘格 PNG 出发，用 `cv2.projectPoints` 造 12 个带真实透视的
+视角（真值 `fx = 1500`、`cx, cy = 640, 360`、1280×720），写下 PNG，再用
+`--calibrate` 反解：
+
+```
+views      : 5
+fx, fy     : 1500.17, 1500.58
+cx, cy     : 643.87, 361.25
+RMS        : 0.201 px
+```
+
+误差 0.01 %，说明拟合、角点顺序、YAML 写盘这条链是对的。
+自检期间踩的两个坑（都在临时脚本里，不在仓库里）：
+① 只做缩放＋平面旋转时焦距**不可观**（反解出 fx = 49511 且 RMS 0.155，看着很好但毫无意义）——
+必须有真实透视；
+② 边界裁剪判断把 `max(w, h)` 同时用在 x、y 上，导致"棋盘出画"的帧被判为合格。
+
+### 27.4 现场怎么用
+```bash
+python3 pi_stack/tools/camera_calibrate.py --capture 40     # 晃 30–60 秒
+python3 pi_stack/tools/camera_calibrate.py --calibrate      # RMS < 0.6 px 才算过
+```
+判读：`fx, fy` 相差 < 1 %；`RMS > 0.6 px` 就重拍（多半是运动模糊或角度不够）；
+方格打出来是 24 mm 就加 `--square-mm 24`。
