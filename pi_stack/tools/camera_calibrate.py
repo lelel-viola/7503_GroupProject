@@ -46,18 +46,35 @@ def board_points(cols=COLS, rows=ROWS, square_mm=SQUARE_MM):
     return objp * (square_mm / 1000.0)
 
 
-def find_corners(gray, cols=COLS, rows=ROWS):
+def find_corners(gray, cols=COLS, rows=ROWS, downscale=1):
+    """Detect the board, optionally on a downscaled copy.
+
+    ``findChessboardCorners`` is by far the heaviest thing this tool does, and it
+    scales with pixel count.  On the Pi a 640x480 detect every frame already pins
+    the cores -- enough to brown out a marginal supply (see FIX_NOTES section 28).
+    Detecting on half or a third of the image and mapping the corners back keeps
+    the accuracy (cornerSubPix still runs at full resolution) and cuts the cost by
+    4x or 9x.
+    """
     flags = (cv2.CALIB_CB_ADAPTIVE_THRESH
              | cv2.CALIB_CB_NORMALIZE_IMAGE
              | cv2.CALIB_CB_FAST_CHECK)
-    ok, corners = cv2.findChessboardCorners(gray, (cols, rows), flags)
+    small, scale = gray, 1.0
+    if downscale > 1:
+        h, w = gray.shape
+        small = cv2.resize(gray, (max(64, w // downscale), max(48, h // downscale)),
+                           interpolation=cv2.INTER_AREA)
+        scale = w / float(small.shape[1])
+    ok, corners = cv2.findChessboardCorners(small, (cols, rows), flags)
     if not ok:
         return None
+    if scale != 1.0:
+        corners = corners * scale
     criteria = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.001)
     return cv2.cornerSubPix(gray, corners, (11, 11), (-1, -1), criteria)
 
 
-def capture(count, topic, stride, cols=COLS, rows=ROWS, timeout=180.0):
+def capture(count, topic, stride, cols=COLS, rows=ROWS, timeout=180.0, downscale=1):
     import rclpy
     from cv_bridge import CvBridge
     from rclpy.node import Node
@@ -80,7 +97,7 @@ def capture(count, topic, stride, cols=COLS, rows=ROWS, timeout=180.0):
             return
         frame = bridge.imgmsg_to_cv2(msg, desired_encoding='bgr8')
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        corners = find_corners(gray, cols, rows)
+        corners = find_corners(gray, cols, rows, downscale)
         if corners is None:
             return
         # reject views that are too small in frame: their corners are imprecise
@@ -105,7 +122,7 @@ def capture(count, topic, stride, cols=COLS, rows=ROWS, timeout=180.0):
     return 0 if state['saved'] >= 8 else 1
 
 
-def calibrate(image_dir, out, square_mm, cols=COLS, rows=ROWS):
+def calibrate(image_dir, out, square_mm, cols=COLS, rows=ROWS, downscale=1):
     files = sorted(glob.glob(os.path.join(image_dir, 'frame_*.png')))
     if len(files) < 5:
         print(f'need at least 5 views in {image_dir}, found {len(files)}')
@@ -116,7 +133,7 @@ def calibrate(image_dir, out, square_mm, cols=COLS, rows=ROWS):
     for path in files:
         frame = cv2.imread(path)
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        corners = find_corners(gray, cols, rows)
+        corners = find_corners(gray, cols, rows, downscale)
         if corners is None:
             print(f'skip {os.path.basename(path)}: board not found any more')
             continue
@@ -174,6 +191,9 @@ def main():
                     help='only look at every Nth frame (default 3)')
     ap.add_argument('--timeout', type=float, default=180.0,
                     help='give up after this many seconds of waving (default 180)')
+    ap.add_argument('--downscale', type=int, default=1,
+                    help='detect the board on a 1/N copy (2 or 3 cuts CPU 4-9x; '
+                         'corners are refined at full resolution)')
     ap.add_argument('--dir', default=OUT_DIR, help='where the views live')
     ap.add_argument('--out', default=DEFAULT_OUT, help='camera_info YAML to write')
     ap.add_argument('--square-mm', type=float, default=SQUARE_MM,
@@ -184,9 +204,10 @@ def main():
     cols, _, rows = args.board.lower().partition('x')
     cols, rows = int(cols), int(rows)
     if args.capture:
-        return capture(args.capture, args.topic, max(1, args.stride), cols, rows, args.timeout)
+        return capture(args.capture, args.topic, max(1, args.stride), cols, rows,
+                       args.timeout, max(1, args.downscale))
     if args.calibrate:
-        return calibrate(args.dir, args.out, args.square_mm, cols, rows)
+        return calibrate(args.dir, args.out, args.square_mm, cols, rows, max(1, args.downscale))
     ap.print_help()
     return 2
 
