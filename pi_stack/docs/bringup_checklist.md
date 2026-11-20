@@ -143,6 +143,16 @@ ros2 topic echo /qr_detection
 
 ---
 
+## 4.9 确认升降桥真的起来了（最容易漏）
+
+```bash
+ros2 node list | grep lift_bridge        # 必须有一行
+ros2 topic echo /lift_state --once       # 手动发一条：ros2 topic pub --once /lift_cmd std_msgs/String "{data: up}"
+```
+
+`lift_bridge` 曾经被 `publish_odom_tf` 这个 odom 开关连坐，默认配置下不起，
+表现是"对接成功、抬升无响应、整架 abort"。现在由独立参数 `start_lift`（默认 true）控制。
+
 ## 5. 升降（20 min）
 
 ```bash

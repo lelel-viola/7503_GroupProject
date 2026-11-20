@@ -859,3 +859,55 @@ link 的网格包围盒搬到 `base_link` 坐标系，得到六个量（完整�
 - "URDF 里有相机 link，所以 RViz 里应该能看见相机坐标"——只有在 `robot_description` 被
   `robot_state_publisher` 读进去时成立，与文件在不在仓库无关。
 - "catkin 包在 ROS 2 里 colcon 也能建，因为都叫 CMake"——不能，`find_package(catkin)` 直接失败。
+
+## 21. 2026-11-20 第一次上真机（Raspberry Pi 5 / ROS 2 Jazzy）暴露的三个问题
+
+环境：`rsi-bd-11`、Ubuntu 24.04 + **Jazzy**、aarch64 4 核、`sudo` 要密码；
+`~/camera_ws/install3`（打过补丁的 camera_ros）在、`~/lidar_ros_ws` 是 10-18 复制的旧包。
+仓库用 tar 传过去（排除 `.git` 与 `model-URDF/`，6.5 MB），5 个包软链进 `~/lidar_ros_ws/src`，
+`colcon build --symlink-install` **20.5 s 全过**；`tools/preflight.py` 离线 9 项全过
+（83 参数、`rack_order A,B,C,D`、footprint 249×209、AMCL Omni）。
+
+### 21.1 `ms200_scan.launch.py` 用了 ROS 2 的旧关键字（整个 bringup 起不来）
+Foxy 时代的 `node_executable='oradar_scan'` / `node_name='MS200'` 在 Jazzy 直接抛
+
+```
+[ERROR] [launch]: Caught exception in launch (see debug for traceback):
+Node.__init__() missing 1 required keyword-only argument: 'executable'
+```
+
+后果不是"雷达不转"，而是**整个 launch 解析失败**：雷达、相机、QR、`lift_bridge` 一个都没起，
+`game_manager` 永远等 Nav2。已改成 `executable=` / `name=`（Galactic 起改名）。
+
+### 21.2 desk 模式没有雷达就永远等 Nav2（`map -> odom` 不存在）
+`--desk` 只是 `fake_base` + 关掉 costmap 更新；AMCL 仍然要 `/scan` 才会发 `map -> odom`。
+裸 Pi 上没有雷达 → `nav2` 刷 `Timed out waiting for transform from base_link to map`，
+主日志停在 `waiting for Nav2 to become active...`。
+`navigation.launch.py` 的 desk 分支现在：`amcl.tf_broadcast=False` +
+一个 `static_transform_publisher 0 0 0 0 0 0 map odom`。
+实测 Nav2 随即 active，`Timed out waiting for transform` 计数从成百上千降到 **0**。
+
+### 21.3 `lift_bridge` 被 `publish_odom_tf` 连坐（**上真车也会静默失效**）
+`robot_bringup.launch.py` 里 `lift_bridge` 的加载条件是
+`condition=IfCondition(publish_odom_tf)`——那是"要不要发 odom TF"的开关，和舵机毫无关系。
+默认 `publish_odom_tf=false`，于是 **默认配置下升降桥根本不起**：
+
+```
+[ERROR] lift_bridge never acknowledged "up": the bridge is not running or the
+        servo link is dead - backing out and aborting (rack A stays on the floor)
+```
+
+在桌面上表现为"每架对接成功后都 abort"，在比赛场上就是**一个货架都送不出去**。
+已改为独立参数 `start_lift`（默认 `true`）。
+
+### 21.4 还没解决的（桌面演练观察）
+- 桌面**没有相机**时，`game_manager` 的对接分两条路：拿到过 `/qr_detection`
+  就只认实时几何（看不到牌就放弃该架），从没拿到过才退回标称中心。
+  于是"完全没相机"和"几何过期"两种状态给出的行为不一样，桌面上很容易停在
+  `DOCK_RACK` 直到 25 s 超时。
+- `tools/mission_supervisor.py` 新增 `--geometry`（或 `SUPERVISOR_GEOMETRY=1`）：
+  用 `/odom`（没有 `/amcl_pose` 时）与已知货架中心**伪造** `/qr_detection`，
+  让没有相机的桌面演练也能闭环。**默认关闭**：伺服还没有收敛，会一直转微调。
+- 桌面演练里第一段 `DRIVE_TO_RACK` 花了 52–60 s（仿真同样距离约 9 s）。
+  Nav2 全套（含 collision_monitor、docking_server）在 4 核 Pi 上跑，
+  控制频率与 `fake_base` 的积分步长都要现场量，不能沿用仿真时间。

@@ -60,6 +60,9 @@ def generate_launch_description():
         # Enable it on the real robot; keep it off when fake_base is running,
         # because both nodes would broadcast odom -> base_link.
         DeclareLaunchArgument('publish_odom_tf', default_value='false'),
+        DeclareLaunchArgument(
+            'start_lift', default_value='true',
+            description='run the /lift_cmd -> servo_s1 bridge (独立于 odom TF)'),
         DeclareLaunchArgument('odom_raw_topic', default_value='/odom_raw'),
         DeclareLaunchArgument('qr_side', default_value='0.05',
                               description='printed QR code side [m] - MEASURE'),
@@ -87,12 +90,16 @@ def generate_launch_description():
             condition=IfCondition(publish_odom_tf),
         ),
 
+        # The lift bridge used to be gated on publish_odom_tf, which is a
+        # decision about /odom + TF and has nothing to do with the servo. On the
+        # field that meant "no --odom-tf" silently disabled the lift: every dock
+        # ended in "lift not acknowledged" and no rack was ever delivered.
         Node(
             package='robot_bringup',
             executable='lift_bridge.py',
             name='lift_bridge',
             output='screen',
-            condition=IfCondition(publish_odom_tf),
+            condition=IfCondition(LaunchConfiguration('start_lift')),
         ),
 
         IncludeLaunchDescription(

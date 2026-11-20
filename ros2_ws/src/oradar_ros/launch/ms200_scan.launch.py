@@ -22,8 +22,11 @@ def generate_launch_description():
   # LiDAR publisher node
   ordlidar_node = Node(
       package='oradar_lidar',
-      node_executable='oradar_scan',
-      node_name='MS200',
+      # ROS 2 changed these keywords in Galactic: node_executable/node_name
+      # are gone in Jazzy and raise
+      # "Node.__init__() missing 1 required keyword-only argument: 'executable'".
+      executable='oradar_scan',
+      name='MS200',
       output='screen',
       parameters=[
         {'device_model': 'MS200'},

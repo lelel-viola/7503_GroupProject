@@ -56,6 +56,11 @@ def _make_params_file(params_file, desk_mode):
     amcl = params['amcl']['ros__parameters']
     amcl['update_min_d'] = 1.0e9
     amcl['update_min_a'] = 1.0e9
+    # Desk mode also works on a bare Pi with no lidar plugged in. Without
+    # /scan AMCL never publishes map -> odom, so Nav2 waits forever on
+    # "Timed out waiting for transform from base_link to map". We publish a
+    # static map -> odom below instead, and AMCL must not fight it.
+    amcl['tf_broadcast'] = False
 
     desk_file = os.path.join(tempfile.gettempdir(), 'nav2_params_desk.yaml')
     with open(desk_file, 'w', encoding='utf-8') as handle:
@@ -93,6 +98,16 @@ def _launch_setup(context):
             }.items(),
         ),
     ]
+
+    if desk_mode:
+        # No lidar on a bare bench: give Nav2 the frame it waits for.
+        actions.append(Node(
+            package='tf2_ros',
+            executable='static_transform_publisher',
+            name='desk_map_to_odom',
+            arguments=['0', '0', '0', '0', '0', '0', 'map', 'odom'],
+            output='screen',
+        ))
 
     if rviz:
         actions.append(Node(
