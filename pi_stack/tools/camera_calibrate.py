@@ -34,30 +34,30 @@ import time
 import cv2
 import numpy as np
 
-COLS, ROWS = 9, 6
+COLS, ROWS = 9, 6          # inner corners; --board 7x5 for the on-screen board
 SQUARE_MM = 25.0
 OUT_DIR = os.path.expanduser('~/dase7503/calib')
 DEFAULT_OUT = os.path.expanduser('~/.ros/camera_info/camera.yaml')
 
 
-def board_points():
-    objp = np.zeros((ROWS * COLS, 3), np.float32)
-    objp[:, :2] = np.mgrid[0:COLS, 0:ROWS].T.reshape(-1, 2)
-    return objp * (SQUARE_MM / 1000.0)
+def board_points(cols=COLS, rows=ROWS, square_mm=SQUARE_MM):
+    objp = np.zeros((rows * cols, 3), np.float32)
+    objp[:, :2] = np.mgrid[0:cols, 0:rows].T.reshape(-1, 2)
+    return objp * (square_mm / 1000.0)
 
 
-def find_corners(gray):
+def find_corners(gray, cols=COLS, rows=ROWS):
     flags = (cv2.CALIB_CB_ADAPTIVE_THRESH
              | cv2.CALIB_CB_NORMALIZE_IMAGE
              | cv2.CALIB_CB_FAST_CHECK)
-    ok, corners = cv2.findChessboardCorners(gray, (COLS, ROWS), flags)
+    ok, corners = cv2.findChessboardCorners(gray, (cols, rows), flags)
     if not ok:
         return None
     criteria = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.001)
     return cv2.cornerSubPix(gray, corners, (11, 11), (-1, -1), criteria)
 
 
-def capture(count, topic, stride):
+def capture(count, topic, stride, cols=COLS, rows=ROWS, timeout=180.0):
     import rclpy
     from cv_bridge import CvBridge
     from rclpy.node import Node
@@ -80,7 +80,7 @@ def capture(count, topic, stride):
             return
         frame = bridge.imgmsg_to_cv2(msg, desired_encoding='bgr8')
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        corners = find_corners(gray)
+        corners = find_corners(gray, cols, rows)
         if corners is None:
             return
         # reject views that are too small in frame: their corners are imprecise
@@ -97,7 +97,7 @@ def capture(count, topic, stride):
     print(f'listening on {topic}; move the board around: near, far, tilted, corners, '
           f'and keep it fully inside the image', flush=True)
     t0 = time.time()
-    while rclpy.ok() and state['saved'] < count and time.time() - t0 < 180:
+    while rclpy.ok() and state['saved'] < count and time.time() - t0 < timeout:
         rclpy.spin_once(node, timeout_sec=0.1)
     node.destroy_node()
     rclpy.shutdown()
@@ -105,18 +105,18 @@ def capture(count, topic, stride):
     return 0 if state['saved'] >= 8 else 1
 
 
-def calibrate(image_dir, out, square_mm):
+def calibrate(image_dir, out, square_mm, cols=COLS, rows=ROWS):
     files = sorted(glob.glob(os.path.join(image_dir, 'frame_*.png')))
     if len(files) < 5:
         print(f'need at least 5 views in {image_dir}, found {len(files)}')
         return 1
-    objp = board_points() * (square_mm / SQUARE_MM)
+    objp = board_points(cols, rows, square_mm)
     obj_points, img_points = [], []
     size = None
     for path in files:
         frame = cv2.imread(path)
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        corners = find_corners(gray)
+        corners = find_corners(gray, cols, rows)
         if corners is None:
             print(f'skip {os.path.basename(path)}: board not found any more')
             continue
@@ -172,15 +172,21 @@ def main():
     ap.add_argument('--topic', default='/camera/image_raw')
     ap.add_argument('--stride', type=int, default=3,
                     help='only look at every Nth frame (default 3)')
+    ap.add_argument('--timeout', type=float, default=180.0,
+                    help='give up after this many seconds of waving (default 180)')
     ap.add_argument('--dir', default=OUT_DIR, help='where the views live')
     ap.add_argument('--out', default=DEFAULT_OUT, help='camera_info YAML to write')
     ap.add_argument('--square-mm', type=float, default=SQUARE_MM,
-                    help='measured square size; fix it if the print was scaled')
+                    help='measured square size; fix it if the print or the screen was scaled')
+    ap.add_argument('--board', default='9x6',
+                    help='inner corners as COLSxROWS (9x6 = A4 sheet, 7x5 = on-screen board)')
     args = ap.parse_args()
+    cols, _, rows = args.board.lower().partition('x')
+    cols, rows = int(cols), int(rows)
     if args.capture:
-        return capture(args.capture, args.topic, max(1, args.stride))
+        return capture(args.capture, args.topic, max(1, args.stride), cols, rows, args.timeout)
     if args.calibrate:
-        return calibrate(args.dir, args.out, args.square_mm)
+        return calibrate(args.dir, args.out, args.square_mm, cols, rows)
     ap.print_help()
     return 2
 

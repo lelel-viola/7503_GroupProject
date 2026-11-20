@@ -158,6 +158,8 @@ python3 pi_stack/tools/camera_calibrate.py --calibrate     # 写 ~/.ros/camera_i
 ```
 
 打印 `assets/calibration/chessboard_9x6_25mm_A4.png` 时**必须 100% 比例**，打完量一个方格是不是 25.0 mm。
+没有打印机就用 `assets/calibration/chessboard_8x6_screen.png`（浏览器 F11 全屏、100% 不缩放），
+量图上那条"必须是 100 mm"的标尺、按比例换算方格边长，加 `--board 7x5 --square-mm <实测>`。
 `RMS < 0.6 px` 才算过；写完重启 `camera_node`，`/camera/camera_info` 里 `k[0]` 就会是 ~1500 而不是 0。
 
 ## 5. 上场运行
