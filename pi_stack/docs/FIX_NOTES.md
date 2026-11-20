@@ -994,3 +994,58 @@ self._y += (self._vx * s + self._vy * c) * dt
 
 并把 `odom.twist.twist.linear.y` 填上。实测（Pi，`--desk`）：`vy=+0.14` 连续 2 s，
 世界系 y 由 1.00 → 0.93（车头朝 −x，body +y 对应 world −y，符号正确）。
+
+## 25. 2026-11-20 自建串口固件跑通：编码器缺上拉、Pi 侧 serial_base
+
+### 25.1 编码器为什么一直是 0（根因不是接线）
+`Encoder_Init()` 用 `pcnt_new_unit()` + 双 PCNT 通道做四倍频，写法没问题；
+问题在**引脚没有内部上拉**：`pcnt_new_channel()` 只把 GPIO 配成输入，这块板的编码器
+输出是弱驱动/开漏，PCNT 一个边沿都收不到。用 `C` 命令扫描 22 个候选脚（轮子 15% 占空比
+慢转、每脚忙采样 30 ms 数跳变）证到跳变正好落在 `encoder.h` 那 8 个脚上（1/2、6/7、
+11/12、47/48，600–1100 Hz），说明引脚与信号都是对的。
+
+修法：`Motor_Init()` 之后对 8 个脚 `gpio_config(.pull_up_en = GPIO_PULLUP_ENABLE,
+.intr_type = GPIO_INTR_ANYEDGE)`。补上拉后 PCNT 立即开始计数：
+
+```
+命令 V 0.05 0 0 两秒   E 412 403 462 451   O +0.0540 -0.0049 +0.0304
+```
+
+（`O` 的 vx 与命令一致 → 闭环符号正确、PID 不再饱和；vy/wz 的偏差来自四轮计数差
+10–15%，是下一步要按轮标定的东西。）
+
+### 25.2 调试工具自己把计数器弄死过一次
+第一版 `scout_pins()` 对每个候选脚调 `gpio_reset_pin()`，其中包含 8 个编码器脚，
+把 PCNT 与 GPIO 中断配置整个复位 —— 扫描一次之后 `E` 就永久冻结在那一刻的值。
+现在扫描跳过这 8 个脚、也不再 `gpio_reset_pin`。
+
+### 25.3 Pi 侧 `serial_base.py`（新的底盘驱动）
+`pi_stack/src/robot_bringup/scripts/serial_base.py`，只依赖标准库（termios 开 tty）：
+
+| 方向 | 话题 / 串口 | 说明 |
+| --- | --- | --- |
+| `/cmd_vel` → `V <vx> <vy> <wz>` | 20 Hz，`cmd_timeout 0.30` 后自动发全 0 | |
+| `O <vx> <vy> <wz>` → `/odom_raw` | `nav_msgs/Odometry`，帧 `odom → base_footprint` | 位姿用机体系速度积分 |
+| `/lift_cmd` → `S <angle>` + `/lift_state` | `up/down` 映射 `s1_up 90` / `s1_down 50` | 取代 `lift_bridge` |
+
+仍然复用 `odom_to_tf.py`（`/odom_raw → /odom` + `odom → base_link` TF），所以 Nav2 看到的
+话题与 micro-ROS 时代完全一致。启动方式：
+
+```bash
+ros2 launch robot_bringup robot_bringup.launch.py serial_port:=/dev/esp32
+```
+
+`serial_port` 为空时行为不变（micro-ROS 板）；非空时自动启动 `serial_base.py`
+并让 `lift_bridge.py` 让位。
+
+### 25.4 实测（Pi + 真板）
+```
+/odom_raw 24.8 Hz   /odom 25.7 Hz   TF odom->base_link 正常
+命令 vx 0.05：/odom_raw twist.linear.x = 0.0589 / 0.0344 → 车真的在动
+```
+
+### 25.5 还没做的
+- 四轮不平衡（412/403 vs 462/451）造成 `vy ≈ −0.02`、`wz ≈ +0.03` 的假速度，
+  直行会缓慢跑偏；下一步按轮标定 `car_motion` 的速度目标（不是改 odom，odom 必须反映真实运动）。
+- `tar` 从 Windows 打包会丢执行位：到 Pi 上要 `find . -name "*.py" -o -name "*.sh" | xargs chmod +x`，
+  否则 `ros2 run` 报 `No executable found`。

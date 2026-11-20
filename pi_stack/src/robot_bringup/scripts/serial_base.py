@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+"""Chassis driver for ``serial_firmware``: /cmd_vel <-> UART, /odom_raw, /lift_state.
+
+The ESP32-S3 board is flashed with ``serial_firmware`` (see that directory).  It
+speaks a tiny ASCII protocol on UART0, which the Pi reaches through the board's
+on-board CP2102 bridge, i.e. ``/dev/esp32`` (udev rule in docs/SERIAL.md):
+
+    Pi  -> ESP   V <vx> <vy> <wz>      body velocity, m/s m/s rad/s
+                 S <angle>             lift servo S1, degrees
+                 Z                     brake now
+    ESP -> Pi    O <vx> <vy> <wz>      measured body velocity, 25 Hz
+                 L <angle>             servo angle, sent when it changes
+                 B <version>           boot banner
+
+This node is the ROS side of that link.  It publishes ``nav_msgs/Odometry`` on
+``/odom_raw`` with the frame pair the reference firmware used
+(``odom_frame`` -> ``base_footprint``), so ``odom_to_tf.py`` keeps working
+unmodified and still produces ``/odom`` plus the ``odom -> base_link`` TF.
+
+No third-party modules: the port is opened with termios, so a bare Pi image is
+enough.  Run it instead of the micro-ROS agent + odom_to_tf + lift_bridge:
+
+    ros2 run robot_bringup serial_base.py --ros-args -p port:=/dev/esp32
+
+Check the wiring first with tools/preflight.py and, on the bench,
+
+    ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.05}}"
+    ros2 topic echo /odom_raw --once
+    ros2 topic pub --once /lift_cmd std_msgs/msg/String "{data: up}"
+"""
+
+import errno
+import math
+import os
+import select
+import termios
+
+import rclpy
+from geometry_msgs.msg import Twist
+from nav_msgs.msg import Odometry
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from std_msgs.msg import String
+
+
+class SerialLink:
+    """Line-oriented reader/writer on a raw tty, stdlib only."""
+
+    def __init__(self, port, baud, logger):
+        self._log = logger
+        self.fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+        attrs = termios.tcgetattr(self.fd)
+        speed = getattr(termios, f'B{baud}', None)
+        if speed is None:
+            raise ValueError(f'unsupported baud rate {baud}')
+        attrs[0] = 0                                  # iflag: raw
+        attrs[1] = 0                                  # oflag: raw
+        attrs[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
+        attrs[3] = 0                                  # lflag: no echo/canon
+        attrs[4] = speed
+        attrs[5] = speed
+        attrs[6][termios.VMIN] = 0
+        attrs[6][termios.VTIME] = 0
+        termios.tcsetattr(self.fd, termios.TCSANOW, attrs)
+        termios.tcflush(self.fd, termios.TCIOFLUSH)
+        self._buf = b''
+
+    def write_line(self, text):
+        try:
+            os.write(self.fd, (text + '\n').encode())
+        except OSError as exc:
+            if exc.errno not in (errno.EAGAIN, errno.EWOULDBLOCK):
+                self._log.warning(f'write failed: {exc}')
+
+    def read_lines(self, timeout=0.02):
+        ready, _, _ = select.select([self.fd], [], [], timeout)
+        if not ready:
+            return []
+        try:
+            chunk = os.read(self.fd, 4096)
+        except OSError as exc:
+            if exc.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
+                return []
+            raise
+        if not chunk:
+            return []
+        self._buf += chunk
+        while b'\n' in self._buf:
+            line, self._buf = self._buf.split(b'\n', 1)
+            yield line.decode(errors='replace').strip()
+
+    def close(self):
+        try:
+            os.close(self.fd)
+        except OSError:
+            pass
+
+
+class SerialBase(Node):
+    def __init__(self):
+        super().__init__('serial_base')
+        self.declare_parameter('port', '/dev/esp32')
+        self.declare_parameter('baud', 921600)
+        self.declare_parameter('cmd_topic', '/cmd_vel')
+        self.declare_parameter('odom_topic', '/odom_raw')
+        self.declare_parameter('odom_frame', 'odom')
+        self.declare_parameter('base_frame', 'base_footprint')
+        self.declare_parameter('rate', 20.0)
+        self.declare_parameter('cmd_timeout', 0.30)
+        self.declare_parameter('s1_up', 90)
+        self.declare_parameter('s1_down', 50)
+        self.declare_parameter('repeat', 3)
+
+        port = self.get_parameter('port').value
+        baud = int(self.get_parameter('baud').value)
+        self._cmd_topic = self.get_parameter('cmd_topic').value
+        self._odom_topic = self.get_parameter('odom_topic').value
+        self._odom_frame = self.get_parameter('odom_frame').value
+        self._base_frame = self.get_parameter('base_frame').value
+        self._timeout = float(self.get_parameter('cmd_timeout').value)
+        self._angles = {
+            'up': int(self.get_parameter('s1_up').value),
+            'down': int(self.get_parameter('s1_down').value),
+        }
+        self._repeat = max(1, int(self.get_parameter('repeat').value))
+
+        self._link = SerialLink(port, baud, self.get_logger())
+        self.get_logger().info(f'chassis link open on {port} at {baud} 8N1')
+
+        self._pub_odom = self.create_publisher(Odometry, self._odom_topic, 20)
+        self._pub_state = self.create_publisher(String, '/lift_state', 10)
+        self.create_subscription(Twist, self._cmd_topic, self._on_cmd, 10)
+        self.create_subscription(String, '/lift_cmd', self._on_lift, 10)
+
+        self._vx = self._vy = self._wz = 0.0
+        self._last_cmd = 0.0
+        self._x = self._y = self._yaw = 0.0
+        self._last_odom = None
+        self._frames = 0
+        self._servo = None
+
+        rate = max(5.0, float(self.get_parameter('rate').value))
+        self.create_timer(1.0 / rate, self._tick)
+        self.create_timer(5.0, self._watchdog)
+
+    # ---------------------------------------------------------------- inputs
+    def _on_cmd(self, msg):
+        self._vx = float(msg.linear.x)
+        self._vy = float(msg.linear.y)
+        self._wz = float(msg.angular.z)
+        self._last_cmd = self._now()
+
+    def _on_lift(self, msg):
+        word = msg.data.strip().lower()
+        if word not in self._angles:
+            self.get_logger().warning(f'unknown lift command {msg.data!r}')
+            return
+        angle = self._angles[word]
+        self.get_logger().info(f'lift {word}: S1={angle} deg')
+        for _ in range(self._repeat):
+            self._link.write_line(f'S {angle}')
+        self._pub_state.publish(String(data=word))
+
+    # ------------------------------------------------------------------ loop
+    def _now(self):
+        return self.get_clock().now().nanoseconds * 1e-9
+
+    def _tick(self):
+        now = self._now()
+        if now - self._last_cmd > self._timeout:
+            self._vx = self._vy = self._wz = 0.0
+            self._link.write_line('V 0.0000 0.0000 0.0000')
+        else:
+            self._link.write_line(
+                f'V {self._vx:.4f} {self._vy:.4f} {self._wz:.4f}')
+        for line in self._link.read_lines(0.0):
+            self._on_line(line, now)
+
+    def _on_line(self, line, now):
+        if not line:
+            return
+        kind = line[0]
+        if kind == 'O':
+            parts = line.split()
+            if len(parts) < 4:
+                return
+            try:
+                vx, vy, wz = (float(v) for v in parts[1:4])
+            except ValueError:
+                return
+            self._publish_odom(vx, vy, wz, now)
+        elif kind == 'B':
+            self.get_logger().info(f'chassis firmware banner: {line[1:].strip()}')
+        elif kind == 'L':
+            self._servo = line[1:].strip()
+
+    def _publish_odom(self, vx, vy, wz, now):
+        if self._last_odom is not None:
+            dt = max(0.0, min(0.2, now - self._last_odom))
+            c, s = math.cos(self._yaw), math.sin(self._yaw)
+            self._x += (vx * c - vy * s) * dt
+            self._y += (vx * s + vy * c) * dt
+            self._yaw = math.atan2(
+                math.sin(self._yaw + wz * dt), math.cos(self._yaw + wz * dt))
+        self._last_odom = now
+        self._frames += 1
+
+        msg = Odometry()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = self._odom_frame
+        msg.child_frame_id = self._base_frame
+        msg.pose.pose.position.x = self._x
+        msg.pose.pose.position.y = self._y
+        msg.pose.pose.orientation.z = math.sin(self._yaw / 2.0)
+        msg.pose.pose.orientation.w = math.cos(self._yaw / 2.0)
+        msg.twist.twist.linear.x = vx
+        msg.twist.twist.linear.y = vy
+        msg.twist.twist.angular.z = wz
+        msg.pose.covariance[0] = 0.02
+        msg.pose.covariance[7] = 0.02
+        msg.pose.covariance[35] = 0.05
+        msg.twist.covariance[0] = 0.01
+        msg.twist.covariance[7] = 0.01
+        msg.twist.covariance[35] = 0.02
+        self._pub_odom.publish(msg)
+
+    def _watchdog(self):
+        if self._frames == 0:
+            self.get_logger().warning(
+                'no O frames from the chassis: is /dev/esp32 the right port, '
+                'and is serial_firmware flashed?')
+        else:
+            self.get_logger().debug(f'{self._frames} odom frames')
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    node = SerialBase()
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    finally:
+        node._link.close()
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()

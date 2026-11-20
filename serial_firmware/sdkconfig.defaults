@@ -1,0 +1,19 @@
+# Consoles: keep UART0 free for the velocity protocol, put all logs on the
+# native USB-Serial/JTAG port.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_ESP_CONSOLE_UART_DEFAULT=n
+
+# Board: 4 MB flash on the ESP32-S3 (esptool reports 4 MB, quad, 3.3 V).
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+
+# Single app partition, no OTA: the robot is re-flashed over USB anyway.
+CONFIG_PARTITION_TABLE_SINGLE_APP=y
+CONFIG_PARTITION_TABLE_OFFSET=0x8000
+
+# Scheduling: 1 kHz tick keeps the PID/odometry loop tight.
+CONFIG_FREERTOS_HZ=1000
+
+# Log level: warnings only, so a chatty driver cannot steal UART0 bandwidth.
+CONFIG_LOG_DEFAULT_LEVEL_WARN=y

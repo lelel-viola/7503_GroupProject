@@ -125,6 +125,18 @@ sudo docker run -it --rm -e ROS_DOMAIN_ID=20 \
 `CONFIG_MICRO_ROS_AGENT_IP` 要等于跑 agent 那台机器当前的 IP（换网就变，用 `hostname -I` / `ipconfig` 现查），
 `CONFIG_ESP_WIFI_SSID` / `CONFIG_ESP_WIFI_PASSWORD` 是当前那个 WiFi。改完 `idf.py build flash` 才生效。
 
+## 7.6 换成本仓库自建的串口固件（不用 micro-ROS）
+
+板子烧 `serial_firmware/`（见该目录 README），Pi 侧只需一个节点：
+
+```bash
+ros2 launch robot_bringup robot_bringup.launch.py serial_port:=/dev/esp32
+```
+
+它把 `/cmd_vel` 翻译成 `V`、把 `O` 变成 `/odom_raw`、把 `/lift_cmd` 变成 `S`；
+`odom_to_tf.py` 照旧产出 `/odom` 与 `odom → base_link`，Nav2 无感。
+`serial_port` 留空则回到 micro-ROS 那套。
+
 验证两个改动：
 
 ```bash

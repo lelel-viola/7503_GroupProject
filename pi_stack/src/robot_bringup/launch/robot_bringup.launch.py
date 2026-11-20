@@ -15,7 +15,8 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration, PythonExpression
+from launch.substitutions import (AndSubstitution, LaunchConfiguration,
+                                  PythonExpression)
 from launch_ros.actions import Node
 
 
@@ -64,6 +65,13 @@ def generate_launch_description():
             'start_lift', default_value='true',
             description='run the /lift_cmd -> servo_s1 bridge (独立于 odom TF)'),
         DeclareLaunchArgument('odom_raw_topic', default_value='/odom_raw'),
+        # Set serial_port:=/dev/esp32 when the board runs serial_firmware: one
+        # node then owns /cmd_vel, /odom_raw and the lift servo, and lift_bridge
+        # must stay out of the way (it would publish servo_s1 to nobody).
+        DeclareLaunchArgument(
+            'serial_port', default_value='',
+            description='chassis on serial_firmware (e.g. /dev/esp32); '
+                        'empty = micro-ROS board'),
         DeclareLaunchArgument('qr_side', default_value='0.05',
                               description='printed QR code side [m] - MEASURE'),
 
@@ -99,7 +107,26 @@ def generate_launch_description():
             executable='lift_bridge.py',
             name='lift_bridge',
             output='screen',
-            condition=IfCondition(LaunchConfiguration('start_lift')),
+            condition=IfCondition(AndSubstitution(
+                LaunchConfiguration('start_lift'),
+                PythonExpression(["'", LaunchConfiguration('serial_port'),
+                                  "' == ''"]))),
+        ),
+
+        # serial_firmware driver: /cmd_vel -> "V ...", "O ..." -> /odom_raw,
+        # /lift_cmd -> "S ..." + /lift_state.  odom_to_tf above still turns
+        # /odom_raw into /odom + TF, so Nav2 sees the same topics either way.
+        Node(
+            package='robot_bringup',
+            executable='serial_base.py',
+            name='serial_base',
+            output='screen',
+            parameters=[{
+                'port': LaunchConfiguration('serial_port'),
+                'odom_topic': LaunchConfiguration('odom_raw_topic'),
+            }],
+            condition=IfCondition(PythonExpression(
+                ["'", LaunchConfiguration('serial_port'), "' != ''"])),
         ),
 
         IncludeLaunchDescription(
