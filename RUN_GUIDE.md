@@ -296,6 +296,8 @@ bash pi_stack/tools/scan_map.sh          # 约 2 分钟，不用人管
 把图旋回场地坐标系，输出 `maps/field_scanned(_aligned).pgm`。
 
 - 结果图里**四个货架是真障碍**，而图纸合成的 `field.pgm` 只有墙。
+- 货架在静态图里是 **cost 100（可通行但昂贵）**，不是致命障碍 —— 机器人举货架时就站在
+  那个格子上，画成致命会让规划器拒绝从那里出发（`FIX_NOTES.md` §32）。
 - 默认的 `field.pgm` 现在是扫描图，旧的图纸图留在 `field_drawing.pgm`，可随时切回。
 - 细节与坑见 `pi_stack/docs/FIX_NOTES.md` §31。
 

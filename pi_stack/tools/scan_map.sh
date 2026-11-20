@@ -87,3 +87,10 @@ ls -l "$OUT".* 2>/dev/null || true
 # back so game_params coordinates land where the course sheet says they do.
 python3 "$HERE/fix_scanned_map.py" "$OUT.pgm" --map-to-odom $MAP_TO_ODOM \
     --origin -0.35 -0.35 --out "${OUT}_aligned.pgm"
+
+# The robot lifts each rack from underneath, so a rack painted as lethal makes
+# the planner refuse to leave that cell ("Failed to create plan ... tolerance").
+# Repaint the rack clusters as traversable-but-expensive and switch the yaml to
+# mode: scale, which is the only mode that keeps a 100 value as cost 100.
+python3 "$HERE/mark_racks_traversable.py" --map "${OUT}_aligned.pgm" \
+    --yaml "${OUT}_aligned.yaml"

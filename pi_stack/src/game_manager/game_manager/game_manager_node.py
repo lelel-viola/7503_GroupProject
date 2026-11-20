@@ -645,6 +645,7 @@ class GameManager(Node):
                 'navigate_to_pose server not available; aborting drive')
             self._on_arrival_failed()
             return
+        self._last_goal = (x, y, yaw)
         goal = NavigateToPose.Goal()
         goal.pose = self._pose(x, y, yaw)
         self._nav_client.send_goal_async(goal).add_done_callback(
@@ -688,11 +689,25 @@ class GameManager(Node):
 
     def _on_goal_result(self, future):
         self._goal_handle = None
-        status = future.result().status
+        res = future.result()
+        status = res.status
         if status == GoalStatus.STATUS_SUCCEEDED:
             self._on_arrival()
         else:
-            self.get_logger().warn(f'navigation failed (status={status})')
+            # Nav2 puts the actual controller/planner complaint here; without it
+            # a bare "status=6" (ABORTED) is untraceable after the run.
+            detail = ''
+            try:
+                raw = getattr(res.result, 'error_msg', None)
+                if raw:
+                    detail = bytes(raw).decode('utf-8', 'replace').strip()
+            except Exception:
+                detail = ''
+            goal = getattr(self, '_last_goal', None)
+            self.get_logger().warn(
+                f'navigation failed (status={status})'
+                + (f': {detail}' if detail else '')
+                + (f' [goal {goal[0]:.2f},{goal[1]:.2f},{goal[2]:.2f}]' if goal else ''))
             self._on_arrival_failed()
 
     def _on_arrival(self):

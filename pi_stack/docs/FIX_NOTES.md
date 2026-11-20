@@ -1365,3 +1365,44 @@ cp pi_stack/src/robot_navigation/maps/field_drawing.pgm \
 # 重扫（约 2 分钟，不需要人）
 bash pi_stack/tools/scan_map.sh
 ```
+
+## 32. 全链排练跑满 4/4：货架在静态图里不能是"致命障碍"（2026-11-20）
+
+用扫描图（§31）在真 Pi 上跑完整流程时，第 1 架送达后就再没送出过任何一架。
+`game_manager` 只有 `navigation failed (status=6)`，`nav2.log` 里真正的原因是：
+
+```
+[planner_server]: GridBased plugin failed to plan from (1.94, 1.60) to (0.55, 1.48):
+  "Failed to create plan with tolerance of: 0.200000"
+```
+
+起点 (1.94, 1.60) 正是货架 B 的中心 —— 机器人举着 B 站在 B 的格子里，
+规划器看到"起点在致命格"，任何目标都规划不出来。
+
+修法（`pi_stack/tools/mark_racks_traversable.py`）：
+
+* 扫描图里的四个货架簇重涂成 **cost 100**（可通行但昂贵），墙仍是致命；
+* `field.yaml` 的 `mode: trinary` → **`mode: scale`**（trinary 会把 100 判成 unknown，
+  scale 才能把灰度值线性映射成代价值）。
+
+顺手修的两处：
+
+* `nav2_params.yaml` 的 `inflation_radius` 0.15 → **0.10**：A 的接近位离墙 0.22 m，
+  0.15 的膨胀把整条通道吃满，第一段 `DRIVE_TO_RACK` 要跑 136 s 甚至规划失败。
+* `game_manager_node.py` 的失败日志补上 Nav2 的 `result.error_msg` 与出事的那条 goal，
+  否则只剩一个 `status=6`，事后无法定位（这次就是靠新日志才认出"起点在货架里"）。
+
+结果（`start_match.sh --bench --supervisor`，相机 9.3 Hz + 雷达 10.0 Hz + 真轮子 + 真舵机）：
+
+```
+START scanned; 4 racks queued: A, B, C, D
+shipment delivered (1 total, score 5)
+shipment delivered (2 total, score 10)
+shipment delivered (3 total, score 15)
+shipment delivered (4 total, score 20)
+mission finished: END QR scanned; 4 shipments, score 20
+bringup.log: lift up x4, lift down x5
+```
+
+START 扫描 → END 扫描 **422 s**（仿真 127 s；4 核 Pi 上 Nav2 只有 8–9 Hz，
+且相机/雷达/编码器全在同一颗 CPU 上）。三轮排练的失败次数从 12 → 1 → 1。

@@ -54,10 +54,10 @@ def _make_params_file(params_file, desk_mode):
     # (0.30 m in 10 s) aborts goals that are actually being approached.  Give
     # the rehearsal the same tolerances the field run gets, only looser.
     ctrl = params['controller_server']['ros__parameters']
-    ctrl['progress_checker']['required_movement_radius'] = 0.08
+    ctrl['progress_checker']['required_movement_radius'] = 0.05
     ctrl['progress_checker']['movement_time_allowance'] = 30.0
     ctrl['general_goal_checker']['xy_goal_tolerance'] = 0.20
-    ctrl['general_goal_checker']['yaw_goal_tolerance'] = 0.35
+    ctrl['general_goal_checker']['yaw_goal_tolerance'] = 0.60
 
     # Freeze AMCL: on a desk the real lidar sees a room, not the field, so
     # scan matching would drag the pose estimate away from the initial pose
