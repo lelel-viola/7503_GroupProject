@@ -926,3 +926,44 @@ Node.__init__() missing 1 required keyword-only argument: 'executable'
   `docs/build_and_run.md`），并说明 `ROS_DOMAIN_ID=20` 仍要一致。
 - 未验证部分：本机没有 ESP‑IDF（Pi 上也没有），这次只改了源码与配置，**没有编译过**。
   编译需要 `micro_ros_espidf_component` 放在 `chassis_firmware/` 的上一级 `extra_components/`。
+
+## 23. 2026-11-20 真机第一次跑起来：CRLF 吃掉 lift_bridge（exit 127）
+
+真机第一次把雷达和相机接上后跑 `start_match.sh --desk`，`lift_bridge.py` 立刻死：
+
+```
+[ERROR] [lift_bridge.py-2]: process has died [pid 4382, exit code 127, cmd '.../lift_bridge.py']
+[lift_bridge.py-2] /usr/bin/env: 'python3\r': No such file or directory
+[lift_bridge.py-2] /usr/bin/env: use -[v]S to pass options in shebang lines
+```
+
+原因：这个脚本是在 Windows 上编辑、再从**工作副本**打 tar 传到 Pi 的，行尾是 CRLF，
+内核把 shebang 读成 `#!/usr/bin/env python3\r`。Committing 进 git 是 LF（`.gitattributes`
+里 `*.py text eol=lf` 会规范化），所以从 git 安装的人不会遇到——只有"拷文件夹"的人会。
+
+后果比想象严重：`lift_bridge` 不在，`/lift_state` 永远没有 ack，`game_manager` 在每架对接
+成功后报 `lift not acknowledged` 并 abort，场上一架都送不出去。
+
+修法与防复发：
+
+- 5 个带 CRLF 的工作副本文件（`game_manager_node.py`、`lift_bridge.py`、`nav2_params.yaml`、
+  `sim_harness.py`、`test_nodes_smoke.py`）已统一成 LF。
+- 新增 `pi_stack/tests/test_repo_hygiene.py`：断言所有被跟踪的 `.py/.sh/.yaml/.launch.py`
+  没有 CRLF，且 shebang 干净。
+- `install.sh` 在装依赖前先跑一遍 `find … | xargs sed -i 's/\r$//'`，
+  拷 zip/tar 过来的人也不会踩。
+
+## 23.1 同一次真机会话里确认的健康项
+
+- 雷达：`/dev/oradar -> ttyACM0`（udev 规则 `ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="55d4"`
+  命中，MS200 是 CDC-ACM 而不是 ttyUSB），`oradar_scan` 打印
+  `lidar device connect succuss` / `get lidar scan data`，`/scan` **9.97 Hz**，
+  TF `base_link -> lidar` z=**0.0648**。
+- 相机：`imx708 11-001a: camera module ID 0x0301` + `rp1-cfe … Using sensor imx708`，
+  `/camera/image_raw` 640×480 有帧；`camera_info` 的 `k[0]/k[4]` 是 0，`qr_node` 因此回退到
+  `hfov=1.0 rad`（57°），比 CM3 真实约 66° 偏小——**接下来要标定**。
+- `fake_base` 的 `/odom` 31.5 Hz；`START scanned; 4 racks queued: A, B, C, D`；
+  第一段 `DRIVE_TO_RACK` 11.9 s（≈1.5 m，含加减速）。
+- 桌面没有货架，`RACKA_4X6M` 是 supervisor 发的合成码；真实对接要等架子和码在相机前。
+- 4 核 Pi 上跑全套 Nav2 + 相机，load average 到 11；`/camera/image_raw` 被挤到 3–9 Hz。
+  真机需要裁剪可选的 Nav2 server，这条还没做。

@@ -147,6 +147,11 @@ ros2 topic echo /qr_detection
 
 ```bash
 ros2 node list | grep lift_bridge        # 必须有一行
+# 如果没有，而且日志里是 `process has died [exit code 127]` +
+# `/usr/bin/env: 'python3\r': No such file or directory`，
+# 那是这个文件带着 Windows 换行符被拷过来的：
+#   sed -i 's/\r$//' ~/7503_GroupProject/pi_stack/src/robot_bringup/scripts/lift_bridge.py
+# 或者跑一遍 `bash install.sh --no-build`，它现在会先统一换行符（FIX_NOTES §23）
 ros2 topic echo /lift_state --once       # 手动发一条：ros2 topic pub --once /lift_cmd std_msgs/String "{data: up}"
 ```
 

@@ -25,6 +25,12 @@ if [ ! -f "/opt/ros/$ROS_DISTRO/setup.bash" ]; then
     exit 1
 fi
 
+# 从 Windows 拷过来的 zip/tar 会带着 CRLF，shebang 变成 `python3\r` 后节点直接
+# exit 127（lift_bridge.py 就这样在 Pi 上死过一次）。git 用户因为 .gitattributes
+# 里写了 eol=lf 不会遇到，其它人会。
+find "$REPO" -type f \( -name '*.py' -o -name '*.sh' -o -name '*.yaml' \) -print0 \
+    | xargs -0 -r sed -i 's/\r$//'
+
 echo "== 1/4 apt 依赖"
 sudo apt-get update
 sudo apt-get install -y \
