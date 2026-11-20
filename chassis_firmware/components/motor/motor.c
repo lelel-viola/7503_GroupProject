@@ -1,3 +1,4 @@
+#include <stdbool.h>
 #include "motor.h"
 
 #include "stdio.h"
@@ -54,16 +55,40 @@ static float Motor_Limit_Speed(float speed)
 // PID algorithm controls motor speed
 static void Motor_PID_Ctrl(void)
 {
+    /* One encoder count per MOTOR_PID_PERIOD (10 ms) is worth 0.1963 m/s of
+     * "speed" (0.19635 m per count / 0.010 s), so at the 0.05 m/s we drive in
+     * the game a single tick measures 2.5 counts: wheels sit on 2 or 3 and the
+     * error jumps by 40 %.  That quantisation, not the mechanics, is why the
+     * four wheels disagreed by 10-15 % and why the robot reported a phantom
+     * vy 0.02 / wz 0.03 while driving straight.
+     *
+     * So the error signal is the exponentially smoothed rate, while the PID
+     * itself keeps running every 10 ms with the gains tuned for that dt (an
+     * earlier version only called pid_compute every 5th/10th tick, which made
+     * the incremental PID 5-10x too slow and was much worse).
+     */
     static int last_count[MOTOR_MAX_NUM] = {0};
     static int cur_count[MOTOR_MAX_NUM] = {0};
     static float real_pulse[MOTOR_MAX_NUM] = {0};
     static float new_speed[MOTOR_MAX_NUM] = {0};
+    static bool primed = false;
+
+    if (!primed)
+    {
+        for (int i = 0; i < MOTOR_MAX_NUM; i++)
+        {
+            last_count[i] = Encoder_Get_Count(ENCODER_ID_M1 + i);
+            real_pulse[i] = 0.0f;
+        }
+        primed = true;
+    }
 
     for (int i = 0; i < MOTOR_MAX_NUM; i++)
     {
         cur_count[i] = Encoder_Get_Count(ENCODER_ID_M1 + i);
-        real_pulse[i] = cur_count[i] - last_count[i];
+        float instant = (float)(cur_count[i] - last_count[i]);
         last_count[i] = cur_count[i];
+        real_pulse[i] += MOTOR_SPEED_ALPHA * (instant - real_pulse[i]);
         read_speed[i] = real_pulse[i] * (MOTOR_WHEEL_CIRCLE/MOTOR_ENCODER_CIRCLE/MOTOR_PID_PERIOD);
         if (pid_enable)
         {
@@ -73,7 +98,6 @@ static void Motor_PID_Ctrl(void)
         }
     }
 }
-
 
 static void Motor_Task(void *arg)
 {

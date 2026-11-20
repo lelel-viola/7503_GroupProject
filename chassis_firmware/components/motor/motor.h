@@ -20,6 +20,10 @@ extern "C" {
 #define MOTOR_WHEEL_DIA                 (65.0)
 #define MOTOR_WHEEL_CIRCLE              (204.2)
 // PID算法计算周期，单位：ms
+/* EMA weight for the measured wheel rate (see Motor_PID_Ctrl).  0.2 at a 10 ms
+ * tick is a ~50 ms time constant: 5x less quantisation noise than a single tick
+ * without slowing the loop, which matters at the 0.05 m/s of the game. */
+#define MOTOR_SPEED_ALPHA (0.2f)
 #define MOTOR_PID_PERIOD                (10)
 // 设置电机最大速度，单位：ms/s。
 #define MOTOR_MAX_SPEED                 (1.0)

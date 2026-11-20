@@ -226,6 +226,26 @@ static void handle_line(char *line)
         }
         break;
     }
+    case 'W':
+    case 'w': {
+        /* W <motor 1..4> <speed m/s>: spin ONE wheel, for trimming the four
+         * wheel constants against each other (see tools/wheel_trim.py). */
+        int m = 0;
+        float v = 0.0f;
+        if (sscanf(rest, "%d %f", &m, &v) == 2 && m >= 1 && m <= 4) {
+            float sp[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+            if (v >  0.5f) v =  0.5f;
+            if (v < -0.5f) v = -0.5f;
+            sp[m - 1] = v;
+            Motor_Set_Speed(sp[0], sp[1], sp[2], sp[3]);
+            s_moving = false;          /* the 300 ms timeout must not fight it */
+            s_last_cmd_us = esp_timer_get_time();
+            char buf[48];
+            int n = snprintf(buf, sizeof(buf), "W %d %.3f\n", m, v);
+            uart_write_bytes(LINK_UART, buf, (size_t)n);
+        }
+        break;
+    }
     case 'Z':
     case 'z':
         stop_now();

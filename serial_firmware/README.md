@@ -29,6 +29,7 @@ ASCII lines, 921600 8N1, `\n` terminated, UART0 on GPIO43 (TX) / GPIO44 (RX):
 | Pi → ESP | `Z` | brake now |
 | Pi → ESP | `D` | echo the last command and the four wheel targets |
 | Pi → ESP | `E` | raw quadrature counts (`E c1 c2 c3 c4 I i1 i2 i3 i4`, PCNT + ISR) |
+| Pi → ESP | `W <motor> <speed>` | drive one wheel only (trim / bench test) |
 | Pi → ESP | `C` | pin scout: spin the wheels at 15 % and report which GPIOs toggle |
 | ESP → Pi | `O <vx> <vy> <wz>` | measured body velocity, 25 Hz |
 | ESP → Pi | `L <angle>` | servo angle when it changes |
