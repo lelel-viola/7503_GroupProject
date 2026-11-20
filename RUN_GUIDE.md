@@ -118,7 +118,7 @@ agent（先开，固件上电才会连；`-e ROS_DOMAIN_ID=20` 必须与固件 `
 ```bash
 sudo docker run -it --rm -e ROS_DOMAIN_ID=20 \
   -v /dev:/dev -v /dev/shm:/dev/shm --privileged --net=host \
-  microros/micro-ros-agent:jazzy udp4 --port 8090 -v4
+  microros/micro-ros-agent:jazzy serial --dev /dev/ttyUSB0 -b 921600 -v4
 ```
 
 **也别忘在固件烧录前把 agent 的地址填对**：`chassis_firmware/sdkconfig` 里

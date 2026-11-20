@@ -29,7 +29,7 @@ HKU 2026–27 Semester A · DASE7503 Robotics Systems Integration 组项目。
 | 上位机 | Raspberry Pi 5, 8 GB | Ubuntu 24.04 (noble), aarch64, ROS 2 Jazzy |
 | 相机 | Camera Module 3 (IMX708) | 640×480 @ 15 fps，XRGB8888 → `bgra8` |
 | 雷达 | MS200 (OrADAR) | 360°, 10 Hz, `/dev/oradar`, 230400 baud |
-| 底盘 | ESP32 + micro-ROS | 4 轮驱动 + 编码器，WiFi 接入 DDS（micro-ROS agent, UDP 8090） |
+| 底盘 | ESP32 + micro-ROS | 4 轮驱动 + 编码器，**USB 串口**接入 DDS（`micro_ros_agent serial -b 921600`，见 `chassis_firmware/SERIAL.md`） |
 
 树莓派主机名 `rsi-bd-11`。**不要记死 IP**：换网（宿舍 / 实验室 / 手机热点）后地址会变，一律用 `ssh rsi-bd-11.local`（mDNS）或先 `arp -a` 查；旧文档里的 `192.168.3.18` 只在当年那个网段成立。
 
@@ -75,7 +75,7 @@ idf.py build flash monitor
 
 ```bash
 docker run -it --rm -v /dev:/dev -v /dev/shm:/dev/shm --privileged --net=host \
-  microros/micro-ros-agent:jazzy udp4 --port 8090 -v4
+  microros/micro-ros-agent:jazzy serial --dev /dev/ttyUSB0 -b 921600 -v4
 ```
 
 ## 装环境

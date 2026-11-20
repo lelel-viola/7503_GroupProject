@@ -1,6 +1,6 @@
 # ESP32 底盘固件（ESP-IDF + micro-ROS）
 
-四轮驱动底盘：订阅 `cmd_vel`、跑电机 PID、回传编码器里程计、控制升降舵机，WiFi 接 micro-ROS agent（UDP 8090）。
+四轮驱动底盘：订阅 `cmd_vel`、跑电机 PID、回传编码器里程计、控制升降舵机。传输方式二选一，由 `sdkconfig` 决定：**串口（默认，`CONFIG_MICRO_ROS_ESP_UART_TRANSPORT=y`）** 或 WiFi-UDP 8090；接线与排障见 `SERIAL.md`。
 
 ## 编译前必须自己填的三项
 
@@ -11,7 +11,7 @@
 | `CONFIG_ESP_WIFI_SSID` | `YOUR_WIFI_SSID` | 现场 Wi-Fi 名称 |
 | `CONFIG_ESP_WIFI_PASSWORD` | `YOUR_WIFI_PASSWORD` | 现场 Wi-Fi 密码 |
 | `CONFIG_MICRO_ROS_AGENT_IP` | `192.168.1.100` | 跑 micro-ROS agent 那台电脑的**当前** IP（换网就变，`ipconfig` / `ip a` 现查；填错的表现是板子上电后 `ros2 node list` 空，改完要重烧） |
-| `CONFIG_MICRO_ROS_AGENT_PORT` | `8090` | 与 agent 的 `-p/--port` 一致 |
+| `CONFIG_MICRO_ROS_AGENT_PORT` | `8090` | 仅 WiFi-UDP 模式用；与 agent 的 `--port` 一致 |
 | `CONFIG_MICRO_ROS_DOMAIN_ID` | `20` | 与树莓派 `ROS_DOMAIN_ID` 一致 |
 
 ```bash

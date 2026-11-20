@@ -10,6 +10,10 @@
 #include "esp_timer.h"
 
 #include <uros_network_interfaces.h>
+#if CONFIG_MICRO_ROS_ESP_UART_TRANSPORT
+// Serial (UART) transport: the agent runs on the Pi side of the USB cable.
+#include <esp32_serial_transport.h>
+#endif
 #include <rcl/rcl.h>
 #include <rcl/error_handling.h>
 #include <rclc/rclc.h>
@@ -271,20 +275,31 @@ void micro_ros_task(void *arg)
     // Initialize the rmw options
     rmw_init_options_t *rmw_options = rcl_init_options_get_rmw_init_options(&init_options);
 
-    // 设置静态代理IP和端口
+#if CONFIG_MICRO_ROS_ESP_UART_TRANSPORT
+    // ---- 串口传输（Pi <-> ESP32 一根 USB 线）----
+    // Serial transport: no WiFi, no IP, no port.  The agent on the Pi opens the
+    // same UART:  micro_ros_agent serial --dev /dev/ttyUSB0 -b 921600
+    set_microros_serial_transports(rmw_options);
+#else
+    // ---- WiFi-UDP 传输 ----
     // Setup static agent IP and port
     RCCHECK(rmw_uros_options_set_udp_address(CONFIG_MICRO_ROS_AGENT_IP, ROS_AGENT_PORT, rmw_options));
+#endif
 
     // 尝试连接代理，连接成功才进入下一步。
     // Try to connect to the agent. If the connection succeeds, go to the next step.
     int state_agent = 0;
     while (1)
     {
-        ESP_LOGI(TAG, "Connecting agent: %s:%s", CONFIG_MICRO_ROS_AGENT_IP, ROS_AGENT_PORT);
+#if CONFIG_MICRO_ROS_ESP_UART_TRANSPORT
+        ESP_LOGI(TAG, "Connecting agent over UART");
+#else
+        ESP_LOGI(TAG, "Connecting agent over UDP: %s:%s", CONFIG_MICRO_ROS_AGENT_IP, ROS_AGENT_PORT);
+#endif
         state_agent = rclc_support_init_with_options(&support, 0, NULL, &init_options, &allocator);
         if (state_agent == ESP_OK)
         {
-            ESP_LOGI(TAG, "Connected agent: %s:%s", CONFIG_MICRO_ROS_AGENT_IP, ROS_AGENT_PORT);
+            ESP_LOGI(TAG, "Connected agent");
             break;
         }
         vTaskDelay(pdMS_TO_TICKS(500));

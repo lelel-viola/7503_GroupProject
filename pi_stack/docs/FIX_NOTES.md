@@ -911,3 +911,18 @@ Node.__init__() missing 1 required keyword-only argument: 'executable'
 - 桌面演练里第一段 `DRIVE_TO_RACK` 花了 52–60 s（仿真同样距离约 9 s）。
   Nav2 全套（含 collision_monitor、docking_server）在 4 核 Pi 上跑，
   控制频率与 `fake_base` 的积分步长都要现场量，不能沿用仿真时间。
+
+## 22. 2026-11-20 传输方式从 WiFi-UDP 改成串口
+
+- `chassis_firmware/main/main.c`：传输初始化改成 `#if CONFIG_MICRO_ROS_ESP_UART_TRANSPORT`
+  分支（`set_microros_serial_transports()`），UDP 分支保持原样，代码里不再有"只有 WiFi"的假设。
+- `chassis_firmware/sdkconfig`：`CONFIG_MICRO_ROS_ESP_UART_TRANSPORT=y`、
+  `CONFIG_MICRO_ROS_ESP_NETIF_WLAN` 关；**控制台从 UART0 挪到 USB Serial/JTAG**
+  （`CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y`），否则 115200 的日志会灌进 921600 的 XRCE 流。
+- 新增 `chassis_firmware/SERIAL.md`：先 `lsusb` 判断 USB‑C 是原生 USB（`303a:1001`）还是
+  CH343/CP210x 桥，再按对应路径接；Pi 侧 agent、权限、验收、排障都在里面。
+- 全仓 agent 命令从 `udp4 --port 8090` 改成 `serial --dev /dev/ttyUSB0 -b 921600`
+  （`README.md`、`RUN_GUIDE.md`、`pi_stack/docs/{bringup_checklist,hardware,micro_ros_contract}.md`、
+  `docs/build_and_run.md`），并说明 `ROS_DOMAIN_ID=20` 仍要一致。
+- 未验证部分：本机没有 ESP‑IDF（Pi 上也没有），这次只改了源码与配置，**没有编译过**。
+  编译需要 `micro_ros_espidf_component` 放在 `chassis_firmware/` 的上一级 `extra_components/`。

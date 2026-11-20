@@ -65,7 +65,7 @@ idf.py build flash monitor
 ```bash
 # After powering on, ESP32 tries to connect to the WiFi hotspot, and then tries to connect to the proxy IP and port.
 # If the agent is not turned on in the virtual machine/computer terminal, please enter the following command to turn on the agent.
-docker run -it --rm -v /dev:/dev -v /dev/shm:/dev/shm --privileged --net=host microros/micro-ros-agent:jazzy udp4 --port 8090 -v4
+docker run -it --rm -v /dev:/dev -v /dev/shm:/dev/shm --privileged --net=host microros/micro-ros-agent:jazzy serial --dev /dev/ttyUSB0 -b 921600 -v4
 ```
 ### 4 Enable keyboard remote control
 ```bash

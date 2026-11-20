@@ -37,7 +37,7 @@
 ```bash
 sudo docker run -it --rm -e ROS_DOMAIN_ID=20 \
   -v /dev:/dev -v /dev/shm:/dev/shm --privileged --net=host \
-  microros/micro-ros-agent:jazzy udp4 --port 8090 -v4
+  microros/micro-ros-agent:jazzy serial --dev /dev/ttyUSB0 -b 921600 -v4
 ```
 
 - [ ] 另开一个终端：

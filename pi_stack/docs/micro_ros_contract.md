@@ -53,7 +53,7 @@ ESP32 固件必须提供什么，树莓派软件栈（Nav2 + `game_manager`）�
 
 ## 真车上的启动顺序
 
-1. 给 ESP32 上电；在树莓派上启动 micro-ROS agent（`ros2 run micro_ros_agent micro_ros_agent serial --dev /dev/ttyUSB0 -b 115200`）。
+1. 给 ESP32 上电；在树莓派上启动 micro-ROS agent（`ros2 run micro_ros_agent micro_ros_agent serial --dev /dev/ttyUSB0 -b 921600`）。串口接线与波特率的来龙去脉见 `chassis_firmware/SERIAL.md`。
 2. `ros2 launch robot_bringup robot_bringup.launch.py publish_odom_tf:=true`
 3. `ros2 launch robot_navigation navigation.launch.py`
 4. `ros2 launch game_manager game_manager.launch.py`
