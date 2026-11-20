@@ -260,8 +260,10 @@ fi
 start_bg nav2 "${NAV_ARGS[@]}"
 
 GM_ARGS=(use_docking:=$([ "$DOCKING" -eq 1 ] && echo true || echo false))
-if [ "$BENCH" -eq 1 ]; then
-    # real wheels + a 4-core Pi are ~3x slower than the simulation
+if [ "$BENCH" -eq 1 ] || [ "$DESK" -eq 1 ]; then
+    # Rehearsals are not scored: real wheels (bench) or a 4-core Pi with the
+    # racks painted into the map (desk) need far more than the 180 s the field
+    # allows, and the timeout ends the run mid-drive.
     GM_ARGS+=("mission_timeout:=600.0")
 fi
 start_bg game_manager ros2 launch game_manager game_manager.launch.py "${GM_ARGS[@]}"
@@ -282,7 +284,10 @@ if [ "$SUPERVISOR" -eq 1 ]; then
     # 170 s is the scored field window; a bench rehearsal with real wheels on
     # a 4-core Pi takes ~3x longer, so give it the same headroom as the mission.
     SUP_TIMEOUT=170
-    [ "$BENCH" -eq 1 ] && SUP_TIMEOUT=600
+    # Desk/bench runs share a 4-core Pi with the whole Nav2 stack; a single leg
+    # routinely takes a minute or two, so the scored 170 s window would cut the
+    # rehearsal short mid-drive and look like a crash.
+    { [ "$BENCH" -eq 1 ] || [ "$DESK" -eq 1 ]; } && SUP_TIMEOUT=600
     SUP_ARGS=(--timeout "$SUP_TIMEOUT")
     # On the bench there is no printed rack in front of the camera, so let the
     # supervisor synthesise /qr_detection from the known rack centres - that is

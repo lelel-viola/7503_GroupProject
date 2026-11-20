@@ -1302,3 +1302,66 @@ DRIVE_TO_RACK -> WAIT_RACK_QR -> DOCK_RACK -> LIFT_UP    (lift up: S1=90 deg)
 280.1 s: mission finished: END QR scanned; 4 shipments, score 20
 bringup.log: lift up x4, lift down x5
 ```
+
+## 31. 2026-11-20 离场建图：用假里程 + 合成雷达扫出一张带货架的 field 图
+
+课程要求的地图是 `maps/field.pgm`，那是照着任务书图纸合成的：只有四面墙。真跑起来
+货架不在代价地图里，路径只能靠 `game_params.yaml` 的已知坐标绕，**货架一偏就得靠二维码硬纠**。
+想换成真图，但人不在场地、雷达看到的是实验室。于是把"建图"拆成两半：
+**里程用 `fake_base`（完美），雷达用 `fake_lidar`（按已知场地几何做光线投射）**，
+剩下的事全交给真的 `slam_toolbox`。
+
+### 31.1 新增工具（`pi_stack/tools/`）
+| 文件 | 作用 |
+| --- | --- |
+| `fake_lidar.py` | 720 线、±180°、8 m 的合成 `/scan`；把射线打到四面墙 + 四个货架的 16 条边上；顺带发 `base_link→lidar`（z 0.0648） |
+| `scout_scan.py` | 走一条"外圈 + y=1.05 横穿"的覆盖路径（避开货架脚印），把世界坐标误差旋到机体系再发 `vx/vy` |
+| `scan_map.sh` | 一键：清场 → fake_base → fake_lidar → slam_toolbox → scout → 记录 `map→odom` → `map_saver_cli` → 校正 |
+| `tf_probe.py` | 打印一次 `map→odom` 的 `x y yaw`，给校正用 |
+| `fix_scanned_map.py` | 把 slam 的 map 帧重采样回 odom（= 场地）帧，并把墙外标成障碍 |
+
+### 31.2 踩到的四个坑（都已修）
+1. **`set -u` 会杀死 ROS 的 setup.bash**：`/opt/ros/jazzy/setup.bash: line 8: AMENT_TRACE_SETUP_FILES: unbound variable`。
+   脚本改成 `set -eo pipefail`，在 `source` 前后 `set +u`。
+2. **`game_params.yaml` 是 ROS 参数文件**，顶层是 `game_manager: ros__parameters:`；直接 `yaml.safe_load` 拿不到
+   `rack_a_cx`，`fake_lidar` 只画出四面墙（日志 `4 segments` 而非 `20 segments`）。
+3. **`slam_toolbox` 默认 `base_frame: base_footprint`**，本车只有 `base_link`，于是刷屏
+   `Failed to compute odom pose`、`/map` 永不出现。必须传仓库里的
+   `config/slam_toolbox.yaml`（其中 `base_frame: base_link`）。
+4. **`game_manager` 的 180 s 任务超时**会把排练截断成"mission timeout; 1 shipments"，
+   而 `desk`/`bench` 都比仿真慢得多。`start_match.sh` 现在对 `--desk`/`--bench` 都传
+   `mission_timeout:=600.0`，supervisor 的 `--timeout` 同样 600。
+
+### 31.3 扫出来的图
+```
+$ bash pi_stack/tools/scan_map.sh
+   map->odom = -0.0038 0.0161 -0.0105
+[INFO] [map_saver]: Map saved successfully
+wrote field_scanned_aligned.pgm (75x54 @ 0.05 m, 435 occupied cells)
+```
+- 四个货架在图上成环状（射线只打到箱子边，内部仍是未知）——中心和真值对照：
+  C (1.20,1.47) vs 真值 (1.135,1.46)、B (2.00,1.59) vs (1.935,1.61)、
+  D (1.90,0.66) vs (1.835,0.62)、A (1.35,0.36) vs (1.334,0.321)；
+  系统性偏 +0.05 m 是重采样取格心的半格误差，不影响代价地图。
+- 这张图已装成 `maps/field.pgm`，原来的图纸图留作 `maps/field_drawing.pgm`。
+
+### 31.4 用这张图跑导航（部分验证）
+- 第一次：`--desk` + 扫描图，第一段 `DRIVE_TO_RACK` 花 136 s（仿真 9 s），A 送完后再也走不动。
+- 根因之一是 **`inflation_radius 0.30`**：A 的接近位 (1.867,0.221) 离墙只有 0.22 m，
+  整个接近位落在膨胀层里；货架进了地图以后，A 与墙之间 0.15 m 的缝也被完全堵死。
+  改成 **`inflation_radius 0.15` + `cost_scaling_factor 4.0`**，第一段降到 **42 s**，
+  A 完整送达（`shipment delivered (1 total, score 5)`）。
+- 仍未通过：送到第 2 架时 `Failed to make progress` —— 车停在 B 的接近位 0.19 m 处
+  （(2.329,1.742) vs (2.468,1.610)），DWB 输出零速、反复 abort。
+  这是"真实代价地图 + 真实地图"暴露的新问题，和仿真里"假 Nav2 忽略代价地图"完全不同：
+  **接近位的最后 20 cm 在膨胀层边缘，DWB 找不到可行轨迹**。
+  下一步：把接近位再往外挪 0.10~0.15 m，或给 `FollowPath` 换 `RPP`/放宽 `xy_goal_tolerance`。
+
+### 31.5 怎么切回 / 怎么重扫
+```bash
+# 用图纸图（旧行为）
+cp pi_stack/src/robot_navigation/maps/field_drawing.pgm \
+   pi_stack/src/robot_navigation/maps/field.pgm
+# 重扫（约 2 分钟，不需要人）
+bash pi_stack/tools/scan_map.sh
+```

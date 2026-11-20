@@ -286,6 +286,19 @@ python3 tools/preflight.py --move --lateral # 再加麦轮横移方向
 
 真机 4 核上跑完一次约 **280 s**（仿真 127 s）。车会跑下桌时请垫起来让轮子空转。
 
+## 7.9 离场扫图（用假里程 + 合成雷达出真地图）
+
+```bash
+bash pi_stack/tools/scan_map.sh          # 约 2 分钟，不用人管
+```
+它会起 `fake_base`（完美里程）+ `fake_lidar`（按场地几何投射的 `/scan`）+ 真的
+`slam_toolbox`，让虚拟车走一圈，再 `map_saver_cli` 存图，最后用 `fix_scanned_map.py`
+把图旋回场地坐标系，输出 `maps/field_scanned(_aligned).pgm`。
+
+- 结果图里**四个货架是真障碍**，而图纸合成的 `field.pgm` 只有墙。
+- 默认的 `field.pgm` 现在是扫描图，旧的图纸图留在 `field_drawing.pgm`，可随时切回。
+- 细节与坑见 `pi_stack/docs/FIX_NOTES.md` §31。
+
 ## 8. 测试（不需要 ROS）
 
 ```bash
