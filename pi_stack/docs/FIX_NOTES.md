@@ -1406,3 +1406,58 @@ bringup.log: lift up x4, lift down x5
 
 START 扫描 → END 扫描 **422 s**（仿真 127 s；4 核 Pi 上 Nav2 只有 8–9 Hz，
 且相机/雷达/编码器全在同一颗 CPU 上）。三轮排练的失败次数从 12 → 1 → 1。
+
+## 33. 全链排练从 422 s 压到 179.5 s：真瓶颈是 qr_scanner（2026-11-20）
+
+`--bench` 跑满 4/4（§32）但用了 422 s。先量 CPU 再动手，`ps -eo pcpu,args --sort=-pcpu`：
+
+```
+79.5 %  qr_scanner/qr_node --rate 3.0
+27.7 %  game_manager
+18.9 %  bt_navigator
+18.4 %  controller_server
+17.8 %  lifecycle_manager_navigation
+13.7 %  fake_base
+11.2 %  camera_node
+```
+
+`qr_scanner` 一个人吃掉近一个核。原因不是频率（已经限到 3 Hz），而是**像素**：
+`cv2.QRCodeDetector` 在 640 px 上实测 `detectAndDecode` 110 ms + `detectAndDecodeMulti` 41 ms，
+一帧就是 150 ms；限到 3 Hz 仍然 45 %，加上节点开销就是 80 %。实测 320 px 只要 20 + 19 ms。
+
+改法：`camera_qr.launch.py` 新增 `max_width` 参数（默认 **320**）并透传给 `qr_node --max-width`。
+50 mm 的牌在 0.5 m 处、320 px 宽下仍有约 50 px，解码绰绰有余。
+
+结果（同一台 Pi、同一张扫描图）：
+
+| | 改前 | 改后 |
+| --- | --- | --- |
+| load average（跑任务时） | 8.10 | 5.20 → 启动瞬间 10.99 后回落 |
+| qr_scanner | 79.5 % | 47.3 % |
+| 导航失败次数 | 1（三次重试） | **0** |
+| START → END | 422 s | **179.5 s** |
+| 送达 | 4/4 | 4/4 |
+
+### 试过但必须回退：杀掉未用的 Nav2 节点
+
+`route_server`、`smoother_server`、`waypoint_follower`、`opennav_docking` 不在这条 BT 上，
+理论上杀掉能省 30 % 的核。实测**不行**：
+
+```
+[lifecycle_manager_navigation] Deactivating behavior_server
+[lifecycle_manager_navigation] ERROR: Failed to change state for node: route_server.
+                                    change_state service is not available!
+[lifecycle_manager_navigation] Failed to re-establish connection from a server crash
+                                    after maximum timeout.
+```
+
+`lifecycle_manager_navigation` 与它启动的每个 server 都建了 bond；杀掉其中一个，管理器
+把整套导航栈拆掉，之后每个目标都被 `navigation goal rejected`。**要省这部分 CPU，只能不去
+launch 它们，不能事后 kill。** `start_match.sh` 里 `TRIM_NAV2` 开关保留但默认 0，注释写明原因。
+
+### 另外
+
+新增 `pi_stack/tools/pi_teardown.sh`：按 `/opt/ros/jazzy/lib/nav2_`、`lidar_ros_ws/install`、
+`camera_ws/install3`、`mission_supervisor` 等模式硬清场，并报告剩余进程数。
+起因是 `pi_kill_all.sh` 漏掉了几个 `ros2 launch` 的孤儿进程，导致下一轮报
+`Nav2 is already running; stop it first` 然后自己退出。

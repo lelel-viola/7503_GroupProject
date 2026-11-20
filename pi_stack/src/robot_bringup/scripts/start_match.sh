@@ -48,6 +48,7 @@ RVIS=0
 MAP=""
 SERIAL_PORT=""
 BENCH=0
+TRIM_NAV2=${TRIM_NAV2:-0}
 # Start pose the field map is built around (must match game_params.yaml).
 START_X="2.72"
 START_Y="1.00"
@@ -281,6 +282,20 @@ if [ "$SUPERVISOR" -eq 1 ]; then
         esac
         sleep 3
     done
+    # OFF by default: lifecycle_manager_navigation bonds to every server it
+    # started, so SIGKILLing route_server makes the manager tear the whole
+    # navigation stack down ("Failed to re-establish connection ... after
+    # maximum timeout") and every goal is rejected.  Trimming has to happen by
+    # not launching those nodes at all, not by killing them.  The CPU win came
+    # from qr_scanner --max-width 320 instead (85 % -> 47 % of a core).
+    if [ "$TRIM_NAV2" -eq 1 ]; then
+        for dead in route_serve[r] smoother_serve[r] waypoint_followe[r] \
+                    opennav_dockin[g] docking_serve[r]; do
+            pkill -f "$dead" 2>/dev/null || true
+        done
+        echo "trimmed unused Nav2 servers (route/smoother/waypoint/docking)"
+    fi
+
     # 170 s is the scored field window; a bench rehearsal with real wheels on
     # a 4-core Pi takes ~3x longer, so give it the same headroom as the mission.
     SUP_TIMEOUT=170

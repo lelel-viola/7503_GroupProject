@@ -19,6 +19,7 @@ def generate_launch_description():
     qr_side = LaunchConfiguration('qr_side')
     pitch_up = LaunchConfiguration('pitch_up')
     fast_rate = LaunchConfiguration('fast_rate')
+    max_width = LaunchConfiguration('max_width')
 
     return LaunchDescription([
         # 640x480 at 15 fps is plenty to read a QR code 0.35 m away and
@@ -31,6 +32,10 @@ def generate_launch_description():
                               description='QR decode attempts per second'),
         DeclareLaunchArgument('fast_rate', default_value='8.0',
                               description='decode rate while docking'),
+        # cv2.QRCodeDetector cost scales with pixels: 640 px costs ~4x 320 px
+        # and 50 mm plates are still ~50 px wide at 0.5 m on the Pi camera.
+        DeclareLaunchArgument('max_width', default_value='320',
+                              description='downscale width before decoding'),
         # MEASURE the printed code (black/white part only) with a ruler.
         DeclareLaunchArgument('qr_side', default_value='0.05',
                               description='side of the printed QR code [m]'),
@@ -56,7 +61,8 @@ def generate_launch_description():
             executable='qr_node',
             name='qr_scanner',
             arguments=['--rate', decode_rate, '--fast-rate', fast_rate,
-                       '--qr-side', qr_side, '--pitch-up', pitch_up],
+                       '--qr-side', qr_side, '--pitch-up', pitch_up,
+                       '--max-width', max_width],
             output='screen',
         ),
     ])
