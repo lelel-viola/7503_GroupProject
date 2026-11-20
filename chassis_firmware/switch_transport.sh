@@ -30,7 +30,7 @@ case "$mode" in
   *) echo "unknown mode: $mode" >&2; usage 1 ;;
 esac
 
-ssid=""; pass=""; agent=""; port=""; domain=""
+ssid=""; pass=""; agent=""; port=""; domain=""; console="jtag"
 while [ $# -gt 0 ]; do
   case "$1" in
     --ssid)   ssid="${2:?}";   shift 2 ;;
@@ -38,9 +38,18 @@ while [ $# -gt 0 ]; do
     --agent)  agent="${2:?}";  shift 2 ;;
     --port)   port="${2:?}";   shift 2 ;;
     --domain) domain="${2:?}"; shift 2 ;;
+    --console) console="${2:?}"; shift 2 ;;
     *) echo "unknown option: $1" >&2; usage 1 ;;
   esac
 done
+case "$console" in
+  jtag|uart) ;;
+  *) echo "--console must be jtag or uart" >&2; exit 1 ;;
+esac
+if [ "$mode" = "uart" ] && [ "$console" = "uart" ]; then
+  echo "refusing: uart transport already owns UART0 (GPIO43/44); the console must move off it" >&2
+  exit 1
+fi
 
 # set_key NAME VALUE  -> writes `NAME=VALUE`; value is written verbatim, so
 # strings must be passed with their quotes: --agent 1.2.3.4 -> "1.2.3.4"
@@ -57,7 +66,7 @@ fi
 
 patch() {
   SSID="$ssid" PASS="$pass" AGENT="$agent" PORT="$port" DOMAIN="$domain" MODE="$mode" \
-  SDKCONFIG="$SDKCONFIG" "$PY_BIN" - <<'PY'
+  CONSOLE="$console" SDKCONFIG="$SDKCONFIG" "$PY_BIN" - <<'PY'
 import os, re, sys
 
 path = os.environ['SDKCONFIG']
@@ -108,12 +117,21 @@ elif mode == 'uart':
     put('CONFIG_MICRO_ROS_ESP_NETIF_ENET', None)
     put('CONFIG_MICRO_ROS_ESP_UART_TRANSPORT', 'y')
 
-# the console never lives on UART0: in uart mode GPIO43/44 carry XRCE, and in udp
-# mode the USB-Serial-JTAG port is the only place a laptop can read logs.
-put('CONFIG_ESP_CONSOLE_UART_DEFAULT', None)
-put('CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG', 'y')
-put('CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG', 'y')
-put('CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG_ENABLED', 'y')
+# the console never shares UART0 with XRCE: in uart mode GPIO43/44 carry the
+# micro-ROS stream, so the console always moves to USB-Serial-JTAG there. In udp
+# mode you may put the console back on UART0 (115200) if the board's USB-C bridge
+# is wired to UART0 -- that is the only way to read boot logs on such boards.
+if os.environ['CONSOLE'] == 'uart':
+    put('CONFIG_ESP_CONSOLE_UART_DEFAULT', 'y')
+    put('CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG', None)
+    put('CONFIG_ESP_CONSOLE_SECONDARY_NONE', 'y')
+    put('CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG', None)
+    put('CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG_ENABLED', None)
+else:
+    put('CONFIG_ESP_CONSOLE_UART_DEFAULT', None)
+    put('CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG', 'y')
+    put('CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG', 'y')
+    put('CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG_ENABLED', 'y')
 
 if os.environ['SSID']:
     put('CONFIG_ESP_WIFI_SSID', '"%s"' % os.environ['SSID'])
