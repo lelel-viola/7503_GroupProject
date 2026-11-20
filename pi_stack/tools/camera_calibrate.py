@@ -100,8 +100,14 @@ def capture(count, topic, stride, cols=COLS, rows=ROWS, timeout=180.0, downscale
         corners = find_corners(gray, cols, rows, downscale)
         if corners is None:
             return
-        # reject views that are too small in frame: their corners are imprecise
-        area = cv2.contourArea(corners.reshape(-1, 1, 2))
+        # reject views that are too small in frame: their corners are imprecise.
+        # NB: contourArea over the raw corner list is wrong -- findChessboardCorners
+        # returns corners in a zig-zag row order, so the implicit polygon
+        # self-intersects and collapses to ~0.3 % even when the board fills the
+        # frame (measured on real frames: 0.27-0.31 % vs the real ~30 %).  Take the
+        # convex hull instead.
+        hull = cv2.convexHull(corners.reshape(-1, 1, 2).astype(np.float32))
+        area = cv2.contourArea(hull)
         if area < 0.02 * frame.shape[0] * frame.shape[1]:
             return
         path = os.path.join(OUT_DIR, f'frame_{state["saved"]:03d}.png')
