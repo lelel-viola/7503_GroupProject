@@ -3,7 +3,7 @@ rsi-bd-11 SSH 公钥安装命令
 用途：让笔记本上的 Claude Code 通过 SSH 直接登录树莓派
 
 【重要】
-1. 以下命令必须在树莓派的终端里执行（Cursor 左下角显示 SSH: 192.168.3.18 的那个终端），不要粘到 Windows 的 PowerShell。
+1. 以下命令必须在树莓派的终端里执行（Cursor 左下角显示 SSH: rsi-bd-11（IP 随网络变，别记死） 的那个终端），不要粘到 Windows 的 PowerShell。
 2. 只需要先执行第 1 段。执行完告诉 Claude“装好了”，后续检查由 Claude 通过 SSH 完成。
 3. 公钥不是密码，可以放心复制；私钥保存在笔记本 C:/Workplace/.ai-ssh/，不会外发。
 

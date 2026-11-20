@@ -26,6 +26,12 @@
 ## 1. 网络与 micro-ROS agent（30 min）
 
 - [ ] 板子上电，等 15 s，在笔记本上看 WiFi 里有没有板子的 AP（或让它连到同一路由器）。
+- [ ] **先确认三方在同一网段**（换了网络必做，这条最容易忘）：
+  - 笔记本：`ipconfig`（Windows）/ `ip a`（Linux）看当前 IPv4，例如 `192.168.43.174`；
+  - Pi：`hostname -I`，且能与笔记本互 ping；
+  - 板子：`chassis_firmware/sdkconfig` 里 `CONFIG_ESP_WIFI_SSID` 是当前 WiFi、
+    `CONFIG_MICRO_ROS_AGENT_IP` **等于笔记本当前那个 IP**（不是文档里的例子），改完 `idf.py build flash`。
+  - 三者不在同一网段时，agent 能起来但 `ros2 node list` 永远空。
 - [ ] 起 agent（笔记本或 Pi 上，**必须和板子同一网段**）：
 
 ```bash

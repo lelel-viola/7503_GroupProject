@@ -31,7 +31,7 @@ HKU 2026–27 Semester A · DASE7503 Robotics Systems Integration 组项目。
 | 雷达 | MS200 (OrADAR) | 360°, 10 Hz, `/dev/oradar`, 230400 baud |
 | 底盘 | ESP32 + micro-ROS | 4 轮驱动 + 编码器，WiFi 接入 DDS（micro-ROS agent, UDP 8090） |
 
-树莓派主机名 `rsi-bd-11`（192.168.3.18）。
+树莓派主机名 `rsi-bd-11`。**不要记死 IP**：换网（宿舍 / 实验室 / 手机热点）后地址会变，一律用 `ssh rsi-bd-11.local`（mDNS）或先 `arp -a` 查；旧文档里的 `192.168.3.18` 只在当年那个网段成立。
 
 ## 三条入口
 

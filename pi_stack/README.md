@@ -17,7 +17,7 @@
 | 相机 | Camera Module 3 (IMX708) | 640x480 @ 15 fps, XRGB8888 -> `bgra8` |
 | 雷达 | MS200 (OrADAR) | 360 度, 10 Hz, `/dev/oradar`, 230400 baud |
 
-主机名：`rsi-bd-11`（192.168.3.18）。
+主机名：`rsi-bd-11`（**IP 随网络变**，用 `ssh rsi-bd-11.local` 或 `arp -a` 现查；换网后 micro-ROS 的 agent 地址也要跟着改，见 `docs/bringup_checklist.md` 第 1 节）。
 
 ## 软件包
 

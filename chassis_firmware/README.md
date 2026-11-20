@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | `CONFIG_ESP_WIFI_SSID` | `YOUR_WIFI_SSID` | 现场 Wi-Fi 名称 |
 | `CONFIG_ESP_WIFI_PASSWORD` | `YOUR_WIFI_PASSWORD` | 现场 Wi-Fi 密码 |
-| `CONFIG_MICRO_ROS_AGENT_IP` | `192.168.1.100` | 跑 micro-ROS agent 那台电脑的 IP |
+| `CONFIG_MICRO_ROS_AGENT_IP` | `192.168.1.100` | 跑 micro-ROS agent 那台电脑的**当前** IP（换网就变，`ipconfig` / `ip a` 现查；填错的表现是板子上电后 `ros2 node list` 空，改完要重烧） |
 | `CONFIG_MICRO_ROS_AGENT_PORT` | `8090` | 与 agent 的 `-p/--port` 一致 |
 | `CONFIG_MICRO_ROS_DOMAIN_ID` | `20` | 与树莓派 `ROS_DOMAIN_ID` 一致 |
 
