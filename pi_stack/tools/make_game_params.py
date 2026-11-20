@@ -58,21 +58,23 @@ QR_OFFSET_Y = 0.0
 # put the signed number here; 0.0 falls back to QR_OFFSET_Y.
 QR_OFFSET_PER_RACK = {'A': 0.0, 'B': 0.0, 'C': 0.0, 'D': 0.0}  # QR plate (front face) -> rack centre  (depth / 2 + plate thickness)
 CAMERA_FORWARD = 0.1086  # camera optical centre x on base_link (CAR CAD 2026-11-18)
-# Tilt needed because the real 640x480 stream is only 27.5 deg tall (measured
-# 2026-11-20), not the 52 deg everyone assumes: at 0.1317 m height with a level
-# camera the 0.2325 m plate leaves the frame inside ~0.45 m.  Tilting up 0.30 rad
-# (17 deg) centres the plate over the whole 0.25-0.45 m docking band.
-CAMERA_PITCH = 0.30
+# The camera CANNOT be tilted (mechanical constraint, 2026-11-20), so keep it level
+# and instead acquire the plate from farther away: with a level camera at 0.1317 m
+# the 0.2325 m plate stays inside the +/-13.7 deg vertical view only beyond ~0.41 m
+# (camera to plate).  APPROACH_RANGE / STOP_RANGE below are set so that the scan and
+# the servo both happen inside that band, and only the last ~0.33 m is dead reckoned.
+CAMERA_PITCH = 0.0
 # Camera -> plate distance at the Nav2 goal.  A single value for every rack: with the
 # corrected centres no approach pose needs to stop closer (see the clearance table).
-APPROACH_RANGE = {'A': 0.35, 'B': 0.35, 'C': 0.35, 'D': 0.35}
+APPROACH_RANGE = {'A': 0.62, 'B': 0.50, 'C': 0.50, 'D': 0.50}
 # Optional sidestep per rack.  A needs one: its station sits 0.30 m south of D and
 # the car is 0.209 m wide, so the nominal gap to D's leg is only 20 mm - less than
 # the 50 mm Nav2 arrival error, and in A-B-C-D order D is still standing when A is
 # picked.  Parking 0.10 m further south keeps the wall clearance at 0.117 m and
 # leaves 0.12 m to D; the mecanum servo closes the 0.10 m sideways on the way in.
 APPROACH_DY = {'A': -0.10, 'B': 0.0, 'C': 0.0, 'D': 0.0}
-STOP_RANGE = 0.34        # visual servo stops when the plate is this far ahead of the camera
+STOP_RANGE = 0.44        # visual servo stops when the plate is this far ahead of the camera
+                         # (0.44 keeps the plate inside the +/-13.7 deg vertical view;
                          # (the plate is 232 mm up and the camera sits at 132 mm looking level,
                          #  so anything closer than 0.27 m is above the top of the frame)
 # Rear docking: both faces of a rack carry the same plate, so a rack whose front face is

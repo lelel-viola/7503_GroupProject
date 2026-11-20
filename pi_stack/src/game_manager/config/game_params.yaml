@@ -53,8 +53,8 @@ game_manager:
     rack_c_qr_offset_y: 0.0000   # per-rack override (0 = global)
     rack_d_qr_offset_y: 0.0000   # per-rack override (0 = global)
     camera_forward: 0.1086         # camera x on base_link [m] (robot_bringup camera_x)
-    camera_pitch: 0.3000           # camera tilt up [rad] (shim it; qr_node --pitch-up)
-    stop_range: 0.3400             # servo stops with the plate this far ahead of the camera [m]
+    camera_pitch: 0.0000           # camera tilt up [rad] (shim it; qr_node --pitch-up)
+    stop_range: 0.4400             # servo stops with the plate this far ahead of the camera [m]
     lift_offset: 0.0             # lift centre ahead of base_link centre [m]
     stage_distance: 0.3500         # staging pose is this far behind the drop pose [m]
     dock_timeout: 25.0           # give up a rack / slot docking after this many seconds
@@ -80,7 +80,7 @@ game_manager:
     # Nominal rack centres (fallback for docking) and Nav2 approach poses.
     rack_a_cx: 1.3340
     rack_a_cy: 0.3210
-    rack_a_x: 1.8670
+    rack_a_x: 2.1370
     rack_a_y: 0.2210
     rack_a_yaw: 3.1416
     # rear dock: pad behind the rack where the 180 deg spin is clear
@@ -89,7 +89,7 @@ game_manager:
     rack_a_rear_yaw: 0.0000
     rack_b_cx: 1.9350
     rack_b_cy: 1.6100
-    rack_b_x: 2.4680
+    rack_b_x: 2.6180
     rack_b_y: 1.6100
     rack_b_yaw: 3.1416
     # rear dock: pad behind the rack where the 180 deg spin is clear
@@ -98,7 +98,7 @@ game_manager:
     rack_b_rear_yaw: 0.0000
     rack_c_cx: 1.1350
     rack_c_cy: 1.4600
-    rack_c_x: 1.6680
+    rack_c_x: 1.8180
     rack_c_y: 1.4600
     rack_c_yaw: 3.1416
     # rear dock: pad behind the rack where the 180 deg spin is clear
@@ -107,7 +107,7 @@ game_manager:
     rack_c_rear_yaw: 0.0000
     rack_d_cx: 1.8350
     rack_d_cy: 0.6210
-    rack_d_x: 2.3680
+    rack_d_x: 2.5180
     rack_d_y: 0.6210
     rack_d_yaw: 3.1416
     # rear dock: pad behind the rack where the 180 deg spin is clear

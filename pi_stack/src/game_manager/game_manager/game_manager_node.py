@@ -175,6 +175,11 @@ class GameManager(Node):
         # plate leaves the top of the frame from closer than ~0.27 m.  Back off once.
         self.declare_parameter('dock_backoff_speed', 0.08)   # reverse speed [m/s]
         self.declare_parameter('dock_backoff_time', 1.4)     # 0.11 m at 0.08 m/s
+        # The rear pad sits 0.29 m from the back plate; with a level camera
+        # the plate is then 19 deg above the optical axis, outside the
+        # 13.7 deg half field.  2.5 s at 0.08 m/s pulls back 0.20 m so the
+        # plate comes back into frame.
+        self.declare_parameter('rear_backoff_time', 2.5)
         self.declare_parameter('dock_backoff_after', 0.8)    # wait, then back off
         self.declare_parameter('v_servo', 0.08)
         self.declare_parameter('v_line', 0.10)
@@ -1125,9 +1130,10 @@ class GameManager(Node):
             waited = self._secs() - self._state_t0 - self._sweep_delay
             if self._rear_backoff_until is None and waited > 1.0:
                 # 停得太近时牌在上沿之外，横向扫也没用；先退 0.11 m 再等。
-                self._rear_backoff_until = self._secs() + 1.4
+                self._rear_backoff_until = self._secs() + float(
+                self._param('rear_backoff_time'))
                 self.get_logger().info(
-                    'rear pad: no plate in frame, backing off 0.11 m to reframe')
+                    'rear pad: no plate in frame, backing off to reframe')
             if self._rear_backoff_until is not None:
                 if self._secs() < self._rear_backoff_until:
                     self._cmd(-0.08, 0.0)
