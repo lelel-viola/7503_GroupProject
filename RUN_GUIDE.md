@@ -113,12 +113,17 @@ source ~/esp/esp-idf/export.sh
 cd ~/7503_GroupProject-main/chassis_firmware
 idf.py build flash monitor
 ```
-agent（先开，固件上电才会连）：
+agent（先开，固件上电才会连；`-e ROS_DOMAIN_ID=20` 必须与固件 `CONFIG_MICRO_ROS_DOMAIN_ID=20` 一致，否则 agent 连上但图里什么都没有）：
 
 ```bash
-docker run -it --rm -v /dev:/dev -v /dev/shm:/dev/shm --privileged --net=host \
+sudo docker run -it --rm -e ROS_DOMAIN_ID=20 \
+  -v /dev:/dev -v /dev/shm:/dev/shm --privileged --net=host \
   microros/micro-ros-agent:jazzy udp4 --port 8090 -v4
 ```
+
+**也别忘在固件烧录前把 agent 的地址填对**：`chassis_firmware/sdkconfig` 里
+`CONFIG_MICRO_ROS_AGENT_IP` 要等于跑 agent 那台机器当前的 IP（换网就变，用 `hostname -I` / `ipconfig` 现查），
+`CONFIG_ESP_WIFI_SSID` / `CONFIG_ESP_WIFI_PASSWORD` 是当前那个 WiFi。改完 `idf.py build flash` 才生效。
 
 验证两个改动：
 

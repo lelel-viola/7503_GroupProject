@@ -7,6 +7,13 @@
 
 set -euo pipefail
 
+# ROS_DOMAIN_ID must match the chassis firmware: chassis_firmware/sdkconfig has
+# CONFIG_MICRO_ROS_DOMAIN_ID=20. The Pi's shell defaults to 0, so without this
+# the agent connects but the board's /odom and the Pi's /scan live in two
+# different DDS domains - `ros2 node list` looks empty and Nav2 gets no odom.
+# Override for a one-off run with `ROS_DOMAIN_ID=0 start_match.sh`.
+export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-20}"
+
 set +u
 source /opt/ros/jazzy/setup.bash
 # Workspaces live under $HOME: do not hardcode the account name, and say so

@@ -35,7 +35,8 @@
 - [ ] 起 agent（笔记本或 Pi 上，**必须和板子同一网段**）：
 
 ```bash
-sudo docker run -it --rm -v /dev:/dev -v /dev/shm:/dev/shm --privileged --net=host \
+sudo docker run -it --rm -e ROS_DOMAIN_ID=20 \
+  -v /dev:/dev -v /dev/shm:/dev/shm --privileged --net=host \
   microros/micro-ros-agent:jazzy udp4 --port 8090 -v4
 ```
 
@@ -51,7 +52,7 @@ ros2 topic hz /odom   # 期望 ~50 Hz（>= 20 才算能用）
 
 | 现象 | 原因 | 改哪里 |
 | --- | --- | --- |
-| `ros2 node list` 空 | agent IP 没配 / 网段不同 | `chassis_firmware/sdkconfig` 的 `CONFIG_MICRO_ROS_AGENT_IP`，改完重烧 |
+| `ros2 node list` 空 | 先查 `ROS_DOMAIN_ID`：固件是 20，Pi 的 shell 默认 0，两边不一致时 agent 连上但图里什么都没有（agent 用 `-e ROS_DOMAIN_ID=20`，终端 `export ROS_DOMAIN_ID=20`）。再查 agent IP / 网段 | `chassis_firmware/sdkconfig` 的 `CONFIG_MICRO_ROS_AGENT_IP`，改完重烧 |
 | agent 起来但没节点 | 板子 WiFi 没连上 | `CONFIG_ESP_WIFI_SSID/PASSWORD` |
 | `/odom` 有但 5 Hz | WiFi 丢包 / agent 参数 | 把 `-v4` 打开看丢包，换 5 GHz |
 | 完全连不上 | 板子跑的是别的固件 | 确认烧的是 `chassis_firmware/`（不是 `motor_control_XYR/`） |
