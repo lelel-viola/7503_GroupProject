@@ -37,7 +37,7 @@ from .geometry import qr_pose
 class QrScannerNode(Node):
     def __init__(self, image_topic, publish_topic, repeat=False, rate=5.0,
                  max_width=640, repeat_interval=2.0, qr_side=0.05,
-                 pitch_up=0.10, hfov=1.0, fast_rate=8.0):
+                 pitch_up=0.30, hfov=0.625, fast_rate=8.0):
         super().__init__('qr_scanner')
         self._qr_side = qr_side
         self._pitch_up = pitch_up
@@ -169,10 +169,10 @@ def main(args=None):
     parser.add_argument('--qr-side', type=float, default=0.05,
                         help='side of the printed QR code (black/white part, '
                              'metres).  MEASURE IT: distances scale with it')
-    parser.add_argument('--pitch-up', type=float, default=0.10,
+    parser.add_argument('--pitch-up', type=float, default=0.30,
                         help='camera tilt upwards [rad] (robot_bringup '
                              'camera_pitch is minus this)')
-    parser.add_argument('--hfov', type=float, default=1.0,
+    parser.add_argument('--hfov', type=float, default=0.625,
                         help='horizontal field of view [rad] used when no '
                              'CameraInfo is published')
     parser.add_argument('--fast-rate', type=float, default=8.0,

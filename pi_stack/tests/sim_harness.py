@@ -32,8 +32,13 @@ LEG_X, LEG_Y = RACK_DX / 2 - LEG / 2, RACK_DY / 2 - LEG / 2      # leg centres
 # from the 2026-11-18 CAR CAD (model-URDF/URDF/7503car): camera_optical_frame sits at
 # base_link (0.1086, 0, 0.0795), base_link is 0.0522 m above the ground, and the optical
 # axis is base_link +x with rpy (-90,0,-90) -> pitch 0, i.e. the camera looks level.
+# Camera geometry from the CAR CAD (0.1086 m ahead, 0.1317 m up) and from the
+# on-robot chessboard calibration of 2026-11-20 (fx 990, fy 983 at 640x480):
+# the 640x480 stream really is 35.8 deg x 27.5 deg, NOT the 66 deg people
+# assume for a Camera Module 3 -- camera_ros hands us a narrow crop.
 PLATE_Z, CAM_Z, CAM_FWD, PITCH = 0.2325, 0.1317, 0.1086, 0.0
-HFOV, QR_SIDE = 1.0, 0.05
+HFOV, QR_SIDE = 0.625, 0.05
+VFOV_HALF = 0.240          # 27.5 deg vertical, half angle
 FX = 320.0 / math.tan(HFOV / 2)
 # Chassis half-extents from the 2026-11-18 CAR CAD: base_link mesh 200 x 138 mm, wheel
 # mesh 64.88 mm dia x 35 mm wide, wheel joints at (+-0.082, +-0.0795) with the mesh
@@ -632,7 +637,7 @@ class World:
             # 232 mm plate sits at 0.32 rad from our 0.30 m standoff, so the margin is
             # thin and the number is worth watching (see FIX_NOTES 17.2).
             elev = math.atan2(pz - CAM_Z, fwd_h) - PITCH
-            if abs(elev) > 0.40:
+            if abs(elev) > VFOV_HALF:
                 continue
             los = math.atan2(cy - py, cx - px)
             if abs(wrap(los - nyaw)) > math.radians(55):
@@ -807,6 +812,8 @@ def load_node_module(path, package_dir=None):
 def run_game(node_module_loader, params, true_racks, seed=0, qr_geometry=True, verbose=False,
              max_time=260.0, chassis_hy=CHASSIS_HY, nav_fail_first=False, start_qr=True,
              nav_fail_n=0, lift_dead=False, speed_scale=1.0, blind=None):
+    global PITCH
+    PITCH = float(params.get('camera_pitch', PITCH))   # set by the mounting shim
     world = World(true_racks, params, seed, qr_geometry, verbose, chassis_hy, nav_fail_first,
                   nav_fail_n, lift_dead, speed_scale, blind)
     install_stubs(world)

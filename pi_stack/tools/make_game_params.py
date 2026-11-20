@@ -58,6 +58,11 @@ QR_OFFSET_Y = 0.0
 # put the signed number here; 0.0 falls back to QR_OFFSET_Y.
 QR_OFFSET_PER_RACK = {'A': 0.0, 'B': 0.0, 'C': 0.0, 'D': 0.0}  # QR plate (front face) -> rack centre  (depth / 2 + plate thickness)
 CAMERA_FORWARD = 0.1086  # camera optical centre x on base_link (CAR CAD 2026-11-18)
+# Tilt needed because the real 640x480 stream is only 27.5 deg tall (measured
+# 2026-11-20), not the 52 deg everyone assumes: at 0.1317 m height with a level
+# camera the 0.2325 m plate leaves the frame inside ~0.45 m.  Tilting up 0.30 rad
+# (17 deg) centres the plate over the whole 0.25-0.45 m docking band.
+CAMERA_PITCH = 0.30
 # Camera -> plate distance at the Nav2 goal.  A single value for every rack: with the
 # corrected centres no approach pose needs to stop closer (see the clearance table).
 APPROACH_RANGE = {'A': 0.35, 'B': 0.35, 'C': 0.35, 'D': 0.35}
@@ -255,6 +260,7 @@ def write_yaml(path, centres, d):
         w(f'    rack_{_k.lower()}_qr_offset_y: {fmt(QR_OFFSET_PER_RACK.get(_k, 0.0))}'
           f'   # per-rack override (0 = global)')
     w(f'    camera_forward: {fmt(CAMERA_FORWARD)}         # camera x on base_link [m] (robot_bringup camera_x)')
+    w(f'    camera_pitch: {fmt(CAMERA_PITCH)}           # camera tilt up [rad] (shim it; qr_node --pitch-up)')
     w(f'    stop_range: {fmt(STOP_RANGE)}             # servo stops with the plate this far ahead of the camera [m]')
     w('    lift_offset: 0.0             # lift centre ahead of base_link centre [m]')
     w(f'    stage_distance: {fmt(STAGE_DISTANCE)}         # staging pose is this far behind the drop pose [m]')
