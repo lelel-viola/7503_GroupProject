@@ -337,6 +337,8 @@ class GameManager(Node):
         self._dock = None         # active docking motion (dict) or None
         self._delivery_counts = True
         self._fast_ticks = 0
+        self._goal_rejects = 0
+        self._retry_goal_at = None
 
         self._set_state(WAIT_START)
         self._publish_score()
@@ -456,6 +458,8 @@ class GameManager(Node):
         self._slot_index = None
         self._queue = list(self._rack_order)
         self._dest_attempts = 0
+        self._goal_rejects = 0
+        self._retry_goal_at = None
         self._rack_qr_cache.clear()
         self._rear_tried.clear()
         self._face_yaw = self._front_yaw
@@ -681,9 +685,21 @@ class GameManager(Node):
     def _on_goal_response(self, future):
         goal_handle = future.result()
         if not goal_handle.accepted:
-            self.get_logger().error('navigation goal rejected')
+            # bt_navigator answers "Action server is inactive" while it is still
+            # activating: on the 4-core Pi that window is 2-3 s after the
+            # lifecycle manager says active.  Retry the same goal a few times
+            # instead of writing the rack off.
+            self._goal_rejects += 1
+            if self._goal_rejects <= 5 and self._last_goal is not None:
+                self.get_logger().warning(
+                    f'navigation goal rejected; retry {self._goal_rejects}/5 in 2 s')
+                self._retry_goal_at = self._secs() + 2.0
+                return
+            self.get_logger().error('navigation goal rejected (giving up)')
+            self._goal_rejects = 0
             self._on_arrival_failed()
             return
+        self._goal_rejects = 0
         self._goal_handle = goal_handle
         goal_handle.get_result_async().add_done_callback(self._on_goal_result)
 
@@ -799,6 +815,10 @@ class GameManager(Node):
 
     def _on_tick(self):
         self._drain_mailbox()
+        if self._retry_goal_at is not None and self._secs() >= self._retry_goal_at:
+            self._retry_goal_at = None
+            if self._last_goal is not None:
+                self._navigate_to(*self._last_goal)
         if self._state == DONE:
             return
         now = self.get_clock().now()
