@@ -9,7 +9,6 @@
 *.rviz  text eol=lf
 *.launch text eol=lf
 *.txt   text eol=lf
-*.xml   text eol=lf
 *.ino   text eol=lf
 
 *.png binary
