@@ -67,8 +67,11 @@ def _make_params_file(params_file, desk_mode):
     # replay read like a normal car: forward arcs plus a few pivots.
     ctrl['FollowPath']['min_vel_y'] = 0.0
     ctrl['FollowPath']['max_vel_y'] = 0.0
-    ctrl['FollowPath']['RotateToGoal.scale'] = 0.0
-    ctrl['FollowPath']['RotateToGoal.slowing_factor'] = 5.0
+    # Keep RotateToGoal: it is the critic that turns the base onto the goal
+    # heading.  Switching it off deadlocks the goal checker (yaw never
+    # satisfied, controller aborts every 30 s), which is exactly what happened
+    # at 23:4x on the bench.
+    ctrl['FollowPath']['RotateToGoal.scale'] = 32.0
 
     # Freeze AMCL: on a desk the real lidar sees a room, not the field, so
     # scan matching would drag the pose estimate away from the initial pose

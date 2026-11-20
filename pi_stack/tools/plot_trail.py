@@ -1,9 +1,9 @@
 """Annotated mission trail: field, racks, slots, phases, numbered stops."""
-import csv, math, os, re, sys
+import csv, math, re, sys
 from PIL import Image, ImageDraw, ImageFont
 
-POSE = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/dase7503/logs/pose.csv')
-LOG  = sys.argv[2] if len(sys.argv) > 2 else os.path.expanduser('~/dase7503/logs/game_manager.log')
+POSE = sys.argv[1] if len(sys.argv) > 1 else 'pose.csv'
+LOG  = sys.argv[2] if len(sys.argv) > 2 else 'game_manager.log'
 OUT  = sys.argv[3] if len(sys.argv) > 3 else 'trail.png'
 
 FIELD_W, FIELD_H = 3.02, 2.00
@@ -56,10 +56,11 @@ for i, (sx_, sy_) in enumerate(SLOTS, 1):
 t0 = None
 events = []
 for line in open(LOG, errors='ignore'):
-    m = re.search(r'\[(\d+\.\d+)\].*(?:game_manager\]: )?(.*)', line)
-    if not m:
+    m = re.search(r'\[(\d+\.\d+)\]', line)
+    if not m or 'game_manager]: ' not in line:
         continue
-    t, msg = float(m.group(1)), m.group(2).strip()
+    t = float(m.group(1))
+    msg = line.split('game_manager]: ', 1)[1].strip()
     if 'START scanned' in msg and t0 is None:
         t0 = t
     if 'state -> ' in msg:
@@ -113,9 +114,9 @@ for t, kind, val in events:
         p = [q for q in pts if q[0] >= t]
         if p:
             cx, cy = p[0][1], p[0][2]
-            d.ellipse([X(cx) - 13, Y(cy) - 13, X(cx) + 13, Y(cy) + 13],
-                      outline=(0, 0, 0), width=3)
-            d.text((X(cx) - 10, Y(cy) + 2), val, font=f18, fill=(0, 0, 0))
+            d.ellipse([X(cx) - 15, Y(cy) - 15, X(cx) + 15, Y(cy) + 15],
+                      fill=(255, 255, 255), outline=(0, 0, 0), width=3)
+            d.text((X(cx) - 7, Y(cy) - 11), val, font=f18, fill=(0, 0, 0))
 
 if pts:
     x, y, yaw = pts[-1][1], pts[-1][2], pts[-1][3]
@@ -123,6 +124,16 @@ if pts:
                (X(x) + 10 * math.cos(yaw + 2.5), Y(y) - 10 * math.sin(yaw + 2.5)),
                (X(x) + 10 * math.cos(yaw - 2.5), Y(y) - 10 * math.sin(yaw - 2.5))],
               fill=(0, 0, 0))
+
+
+leg = [('drive to rack', (60, 110, 200)), ('dock (servo)', (230, 150, 40)),
+       ('carry to slot', (50, 160, 80)), ('drop (servo)', (220, 70, 70)),
+       ('other / turning', (120, 120, 120))]
+x0 = M
+for name, c in leg:
+    d.line([x0, H - 28, x0 + 26, H - 28], fill=c, width=5)
+    d.text((x0 + 32, H - 36), name, font=f14, fill=(60, 60, 60))
+    x0 += 32 + d.textlength(name, font=f14) + 24
 
 d.text((M, 20), 'mission trail  —  discs = rack pick-up (letter), X = drop slot',
        font=f18, fill=(40, 40, 40))
