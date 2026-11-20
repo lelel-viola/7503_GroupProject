@@ -103,6 +103,10 @@ class SerialBase(Node):
         self.declare_parameter('baud', 921600)
         self.declare_parameter('cmd_topic', '/cmd_vel')
         self.declare_parameter('odom_topic', '/odom_raw')
+        # Bench runs keep the perfect fake_base odometry for Nav2 and only use
+        # the wheels/servo for motion: set this to false so the encoder-based
+        # odometry does not fight the simulated one.
+        self.declare_parameter('publish_odom', True)
         self.declare_parameter('odom_frame', 'odom')
         self.declare_parameter('base_frame', 'base_footprint')
         self.declare_parameter('rate', 20.0)
@@ -115,6 +119,8 @@ class SerialBase(Node):
         baud = int(self.get_parameter('baud').value)
         self._cmd_topic = self.get_parameter('cmd_topic').value
         self._odom_topic = self.get_parameter('odom_topic').value
+        self._publish_odom_ok = bool(
+            self.get_parameter('publish_odom').value)
         self._odom_frame = self.get_parameter('odom_frame').value
         self._base_frame = self.get_parameter('base_frame').value
         self._timeout = float(self.get_parameter('cmd_timeout').value)
@@ -188,7 +194,8 @@ class SerialBase(Node):
                 vx, vy, wz = (float(v) for v in parts[1:4])
             except ValueError:
                 return
-            self._publish_odom(vx, vy, wz, now)
+            if self._publish_odom_ok:
+                self._publish_odom(vx, vy, wz, now)
         elif kind == 'B':
             self.get_logger().info(f'chassis firmware banner: {line[1:].strip()}')
         elif kind == 'L':

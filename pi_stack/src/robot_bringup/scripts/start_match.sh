@@ -3,6 +3,8 @@
 #
 #   start_match.sh                  field: sensors + Nav2 (synthetic map) + game_manager
 #   start_match.sh --desk           desk:  sensors + fake_base + Nav2 desk_mode + game_manager
+#   start_match.sh --bench          bench: desk topology but the REAL wheels/servo
+#                                   over /dev/esp32 (wheels off the ground); no fake_base
 #   start_match.sh --map ~/field_map.yaml
 #                                   field: sensors + Nav2 on a Cartographer map
 #   start_match.sh --odom-tf        field with the chassis: start bringup with
@@ -44,6 +46,12 @@ QR_SIDE=""
 FOXGLOVE=0
 RVIS=0
 MAP=""
+SERIAL_PORT=""
+BENCH=0
+# Start pose the field map is built around (must match game_params.yaml).
+START_X="2.72"
+START_Y="1.00"
+START_YAW="3.14159"
 
 usage() {
     sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'
@@ -52,6 +60,18 @@ usage() {
 while [ $# -gt 0 ]; do
     case "$1" in
         --desk) DESK=1 ;;
+        --bench)
+            # Bench run: desk topology (static map->odom, no AMCL) but the real
+            # wheel/servo base instead of fake_base.  Put the robot on blocks with
+            # the wheels free so Nav2 finishes the whole mission in odom space.
+            DESK=1
+            BENCH=1
+            [ -n "$SERIAL_PORT" ] || SERIAL_PORT=/dev/esp32
+            ;;
+        --serial-port)
+            SERIAL_PORT="${2:?--serial-port needs a device}"
+            shift
+            ;;
         --no-sensors) SENSORS=0 ;;
         --supervisor) SUPERVISOR=1 ;;
         --odom-tf) ODOM_TF=1 ;;
@@ -176,7 +196,7 @@ already_running() {  # pattern description
     fi
 }
 
-echo "mode: $([ "$DESK" -eq 1 ] && echo desk || echo field)$([ -n "$MAP" ] && echo " (map $MAP)")"
+echo "mode: $([ "$DESK" -eq 1 ] && echo desk || echo field)$([ -n "$MAP" ] && echo " (map $MAP)")$([ -n "$SERIAL_PORT" ] && echo " + real base $SERIAL_PORT")"
 already_running 'navigation.launc[h].py' "Nav2"
 already_running 'game_manage[r].launch.py' "game_manager"
 
@@ -194,17 +214,43 @@ if [ "$SENSORS" -eq 1 ]; then
         if [ -n "$QR_SIDE" ]; then
             BRINGUP_ARGS+=(qr_side:="$QR_SIDE")
         fi
+        if [ -n "$SERIAL_PORT" ]; then
+            # serial_base publishes /odom_raw; odom_to_tf turns it into /odom and
+            # the odom->base_link TF, which Nav2 needs.  It is gated on this flag.
+            BRINGUP_ARGS+=(serial_port:="$SERIAL_PORT" publish_odom_tf:=true)
+            if [ "$BENCH" -eq 1 ]; then
+                # fake_base owns /odom here, so the encoder odometry stays quiet.
+                BRINGUP_ARGS+=(publish_odom_tf:=false)
+                BRINGUP_ARGS+=(serial_publish_odom:=false)
+            fi
+        fi
         start_bg bringup ros2 launch robot_bringup robot_bringup.launch.py "${BRINGUP_ARGS[@]}"
     fi
 fi
 
-if [ "$DESK" -eq 1 ]; then
+if [ "$BENCH" -eq 1 ]; then
+    # Perfect odometry from the fake base, real motion from the wheels: Nav2
+    # then drives the same virtual robot as the simulation while the hardware
+    # runs, so the whole mission can be rehearsed on a table.
     start_bg fake_base ros2 launch robot_navigation fake_base.launch.py
+    echo "base: fake_base odometry + real wheels/servo over $SERIAL_PORT"
+elif [ "$DESK" -eq 1 ] && [ -z "$SERIAL_PORT" ]; then
+    start_bg fake_base ros2 launch robot_navigation fake_base.launch.py
+elif [ -n "$SERIAL_PORT" ]; then
+    echo "base: real wheels over $SERIAL_PORT (no fake_base)"
 fi
 
 NAV_ARGS=(ros2 launch robot_navigation navigation.launch.py)
 if [ "$DESK" -eq 1 ]; then
     NAV_ARGS+=(desk_mode:=true)
+    # With the real base the odom origin is wherever the wheels were switched
+    # on, so put it at the start pose the field map expects.  The fake base
+    # already starts there, so it keeps the identity.
+    if [ -n "$SERIAL_PORT" ] && [ "$BENCH" -eq 0 ]; then
+        # Real odometry starts at (0, 0, 0) where the wheels were switched on.
+        NAV_ARGS+=(desk_map_x:="$START_X" desk_map_y:="$START_Y" \
+                   desk_map_yaw:="$START_YAW")
+    fi
 elif [ -n "$MAP" ]; then
     NAV_ARGS+=(map:="$MAP")
 fi
@@ -214,6 +260,10 @@ fi
 start_bg nav2 "${NAV_ARGS[@]}"
 
 GM_ARGS=(use_docking:=$([ "$DOCKING" -eq 1 ] && echo true || echo false))
+if [ "$BENCH" -eq 1 ]; then
+    # real wheels + a 4-core Pi are ~3x slower than the simulation
+    GM_ARGS+=("mission_timeout:=600.0")
+fi
 start_bg game_manager ros2 launch game_manager game_manager.launch.py "${GM_ARGS[@]}"
 
 if [ "$FOXGLOVE" -eq 1 ]; then
@@ -229,7 +279,16 @@ if [ "$SUPERVISOR" -eq 1 ]; then
         esac
         sleep 3
     done
-    start_bg supervisor python3 "$SUPERVISOR_PY" --timeout 170
+    # 170 s is the scored field window; a bench rehearsal with real wheels on
+    # a 4-core Pi takes ~3x longer, so give it the same headroom as the mission.
+    SUP_TIMEOUT=170
+    [ "$BENCH" -eq 1 ] && SUP_TIMEOUT=600
+    SUP_ARGS=(--timeout "$SUP_TIMEOUT")
+    # On the bench there is no printed rack in front of the camera, so let the
+    # supervisor synthesise /qr_detection from the known rack centres - that is
+    # the only way a wheels+servo rehearsal can complete a pickup.
+    [ "$BENCH" -eq 1 ] && SUP_ARGS+=(--geometry)
+    start_bg supervisor python3 "$SUPERVISOR_PY" "${SUP_ARGS[@]}"
 fi
 
 echo

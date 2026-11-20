@@ -1263,3 +1263,42 @@ skewed to one side of the frame (they were: 40 % of the corners sat left of
 centre).  Check it physically: put the plate at 300 mm straight ahead and compare
 `solvePnP`'s `left` with a ruler.  A constant offset is harmless (the node centres
 on fwd/left), a scale error is not.
+
+## 30. 2026-11-20 整机 bench（真轮子 + 真舵机）
+
+目标：不看二维码、不上场地，也要把"取货—抬升—运送—下降—投放"整条链在真硬件上跑一遍。
+
+**第一版设计错了**：`--bench` 一开始让真里程直接给 Nav2 用（`serial_publish_odom:=true`），
+再加一个 `map->odom = (2.72, 1.00, π)` 的静态变换把 odom 原点搬到起点。结果第一个货架
+送得干干净净，之后三个全部 `navigation failed (status=6)`——因为轮子在桌上真的滚，
+`/odom` 一路累积（跑到 `y = -0.58`），虚拟机器人走出场地边界，规划器报
+`Start Coordinates ... was outside bounds`。
+
+**现行设计**：`fake_base` 提供完美里程供 Nav2 消费，`serial_base` 只把 `/cmd_vel` 转发给
+轮子、`/lift_cmd` 转发给舵机（`serial_publish_odom:=false`、`publish_odom_tf:=false`）。
+即"决策靠假里程，执行在真硬件"。
+
+另外三个坑：
+
+1. **supervisor 170 s 硬超时**：`start_match.sh` 里 `--timeout 170`，到点 supervisor 退出，
+   主脚本按"任一组件退出即收工"把整栈关掉（日志末尾 `stopping... stopped.`，看起来像
+   "Nav2 自己崩了"）。bench 改为 600 s，且 `mission_timeout:=600`。
+2. **DWB `Failed to make progress`**：默认 `required_movement_radius: 0.30` / `10 s`，
+   4 核 Pi 上控制环只有 8 Hz、末段又爬行，于是反复 abort（`/cmd_vel_nav` 稳发 10 Hz
+   但速度全 0）。desk/bench 分支放宽为 `0.08 m / 30 s`、`xy_goal_tolerance 0.20`、
+   `yaw_goal_tolerance 0.35`；裁判场仍用原值。
+3. **bench 没有货架也就没有二维码**：`WAIT_RACK_QR` 15 s 超时后转背面、再超时、跳架。
+   给 supervisor 加 `--geometry`（`start_match.sh` 在 `BENCH=1` 时自动加），用
+   `rack_<k>_cx/cy` + `plate_to_center` + `camera_forward` 反算 `fwd/left/bearing` 发到
+   `/qr_detection`。
+
+**实测（2026-11-20 19:59 起，Pi 4 核）**：
+
+```
+base: fake_base odometry + real wheels/servo over /dev/esp32
+DRIVE_TO_RACK -> WAIT_RACK_QR -> DOCK_RACK -> LIFT_UP    (lift up: S1=90 deg)
+  -> DRIVE_TO_DEST -> DOCK_SLOT -> LIFT_DOWN             (lift down: S1=50 deg)
+  -> EXIT_SLOT -> shipment delivered (n total, score 5n)
+280.1 s: mission finished: END QR scanned; 4 shipments, score 20
+bringup.log: lift up x4, lift down x5
+```

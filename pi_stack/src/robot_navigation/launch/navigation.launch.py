@@ -49,6 +49,16 @@ def _make_params_file(params_file, desk_mode):
     # throw "No parameter value set"), so disable the source instead.
     params['collision_monitor']['ros__parameters']['scan']['enabled'] = False
 
+    # Bench/desk loops run slower than the 10 Hz field controller, and DWB
+    # crawls for the last few centimetres, so the stock progress checker
+    # (0.30 m in 10 s) aborts goals that are actually being approached.  Give
+    # the rehearsal the same tolerances the field run gets, only looser.
+    ctrl = params['controller_server']['ros__parameters']
+    ctrl['progress_checker']['required_movement_radius'] = 0.08
+    ctrl['progress_checker']['movement_time_allowance'] = 30.0
+    ctrl['general_goal_checker']['xy_goal_tolerance'] = 0.20
+    ctrl['general_goal_checker']['yaw_goal_tolerance'] = 0.35
+
     # Freeze AMCL: on a desk the real lidar sees a room, not the field, so
     # scan matching would drag the pose estimate away from the initial pose
     # and the robot would follow a path in the wrong direction.  With the
@@ -79,6 +89,13 @@ def _launch_setup(context):
     autostart = LaunchConfiguration('autostart').perform(context)
     desk_mode = LaunchConfiguration('desk_mode').perform(context).lower() in (
         'true', '1', 'yes')
+    # Where the odometry origin sits in the field map.  The fake base starts its
+    # odom at the start pose, so identity is right there; the real wheels start
+    # at (0, 0, 0) where they were switched on, so the bench passes the start
+    # pose in (see start_match.sh --bench).
+    desk_map_x = LaunchConfiguration('desk_map_x').perform(context)
+    desk_map_y = LaunchConfiguration('desk_map_y').perform(context)
+    desk_map_yaw = LaunchConfiguration('desk_map_yaw').perform(context)
     rviz = LaunchConfiguration('rviz').perform(context).lower() in (
         'true', '1', 'yes')
 
@@ -105,7 +122,12 @@ def _launch_setup(context):
             package='tf2_ros',
             executable='static_transform_publisher',
             name='desk_map_to_odom',
-            arguments=['0', '0', '0', '0', '0', '0', 'map', 'odom'],
+            # Real wheels start their odometry at (0, 0, 0) where they were
+            # switched on, while the field map expects the robot at the start
+            # pose.  desk_map_x/y/yaw put the odom origin there; the fake base
+            # already starts at the start pose, so it keeps the identity.
+            arguments=[desk_map_x, desk_map_y, '0', desk_map_yaw, '0', '0',
+                       'map', 'odom'],
             output='screen',
         ))
 
@@ -131,6 +153,15 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'desk_mode', default_value='false',
             description='ignore live lidar obstacles (desk testing)'),
+        DeclareLaunchArgument(
+            'desk_map_x', default_value='0',
+            description='x of the odom origin in the field map (desk mode)'),
+        DeclareLaunchArgument(
+            'desk_map_y', default_value='0',
+            description='y of the odom origin in the field map (desk mode)'),
+        DeclareLaunchArgument(
+            'desk_map_yaw', default_value='0',
+            description='yaw of the odom origin in the field map (desk mode)'),
         DeclareLaunchArgument(
             'rviz', default_value='false',
             description='also start RViz with rviz/field.rviz'),

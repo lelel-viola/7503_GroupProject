@@ -18,6 +18,7 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import (AndSubstitution, LaunchConfiguration,
                                   PythonExpression)
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description():
@@ -68,6 +69,10 @@ def generate_launch_description():
         # Set serial_port:=/dev/esp32 when the board runs serial_firmware: one
         # node then owns /cmd_vel, /odom_raw and the lift servo, and lift_bridge
         # must stay out of the way (it would publish servo_s1 to nobody).
+        DeclareLaunchArgument(
+            'serial_publish_odom', default_value='true',
+            description='serial_base publishes /odom_raw from the encoders '
+                        '(false when fake_base provides the odometry)'),
         DeclareLaunchArgument(
             'serial_port', default_value='',
             description='chassis on serial_firmware (e.g. /dev/esp32); '
@@ -124,6 +129,10 @@ def generate_launch_description():
             parameters=[{
                 'port': LaunchConfiguration('serial_port'),
                 'odom_topic': LaunchConfiguration('odom_raw_topic'),
+                # bench runs let fake_base own /odom; the encoders stay quiet
+                'publish_odom': ParameterValue(
+                    LaunchConfiguration('serial_publish_odom'),
+                    value_type=bool),
             }],
             condition=IfCondition(PythonExpression(
                 ["'", LaunchConfiguration('serial_port'), "' != ''"])),

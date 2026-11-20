@@ -265,6 +265,27 @@ python3 tools/preflight.py --move --lateral # 再加麦轮横移方向
 它会逐项打 `ok/warn/FAIL`，退出码非 0 就是有 FAIL。检查项与"为什么查这个"写在
 `tools/preflight.py` 的文件头，逐条操作流程见 `docs/bringup_checklist.md`。
 
+## 7.8 整机 bench：真轮子 + 真舵机 + 假里程
+
+在没有货架、没有场地的情况下跑完整任务（含轮子与升降动作）：
+
+```bash
+./pi_stack/src/robot_bringup/scripts/start_match.sh --bench --supervisor
+# 结果：mission finished: END QR scanned; 4 shipments, score 20
+```
+
+`--bench` = desk 模式 + `/dev/esp32`，和 desk 不同的四点：
+
+| 项 | desk | **bench** |
+| --- | --- | --- |
+| 里程 | `fake_base` | `fake_base`（**仍是假的**：真轮子在桌上滚会把位姿带出地图）|
+| 轮子 | 不动 | `serial_base` 把 `/cmd_vel` 原样发给 ESP32 |
+| 升降 | 不动 | `serial_base` 把 `/lift_cmd` 转成 `S 90 / S 50` 驱动 MG996 |
+| 二维码 | 无 | supervisor `--geometry` 按名义架心合成 `/qr_detection` |
+| 超时 | 180 s | `mission_timeout:=600`、supervisor 600 s |
+
+真机 4 核上跑完一次约 **280 s**（仿真 127 s）。车会跑下桌时请垫起来让轮子空转。
+
 ## 8. 测试（不需要 ROS）
 
 ```bash
