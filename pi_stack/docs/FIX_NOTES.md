@@ -1461,3 +1461,15 @@ launch 它们，不能事后 kill。** `start_match.sh` 里 `TRIM_NAV2` 开关�
 `camera_ws/install3`、`mission_supervisor` 等模式硬清场，并报告剩余进程数。
 起因是 `pi_kill_all.sh` 漏掉了几个 `ros2 launch` 的孤儿进程，导致下一轮报
 `Nav2 is already running; stop it first` 然后自己退出。
+
+## 34. 真车首轮 bring-up：六项轮子方向全 PASS（2026-11-20）
+
+新增 `pi_stack/tools/base_check.py`：发 `/cmd_vel`、读 `/odom_raw`，把"看起来在动"变成六个可
+判定的数。真车实测六项全 PASS（前后、左右横移、正反自转），死区 `0.02/0.03/0.05` 与指令
+一致，说明 **M1..M4 接线、编码器 A/B 极性、麦轮横移符号都无需翻转**。
+
+同时补了 `pi_stack/tools/pi_teardown.sh`：按路径模式（`/opt/ros/jazzy/lib/nav2_`、
+`lidar_ros_ws/install`、`camera_ws/install3`、`mission_supervisor` …）硬清场并回报剩余数。
+`pi_kill_all.sh` 会漏掉 `ros2 launch` 的孤儿进程，下一轮就报 `Nav2 is already running`。
+
+细节与待量项见 `pi_stack/docs/bringup_record_2026-11-20.md`。
