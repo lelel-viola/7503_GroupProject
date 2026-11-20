@@ -2,6 +2,17 @@
 
 四轮驱动底盘：订阅 `cmd_vel`、跑电机 PID、回传编码器里程计、控制升降舵机。传输方式二选一，由 `sdkconfig` 决定：**串口（默认，`CONFIG_MICRO_ROS_ESP_UART_TRANSPORT=y`）** 或 WiFi-UDP 8090；接线与排障见 `SERIAL.md`。
 
+切换传输方式不用手动改 `sdkconfig`，用一条命令（会同时写 WiFi 名字/密码/agent 地址）：
+
+```bash
+./switch_transport.sh status                       # 看当前是哪一种
+./switch_transport.sh udp --ssid "手机热点名" --pass "密码" --agent 192.168.43.51
+./switch_transport.sh uart                         # 回到串口（921600, GPIO43/44）
+idf.py build && idf.py -p /dev/ttyACM0 flash monitor
+```
+
+> 板子的 USB‑C 只能烧录/看日志，**不承载 micro-ROS 数据**；`out5v` 那根线只供电。
+
 ## 编译前必须自己填的三项
 
 仓库里的 `sdkconfig` / `sdkconfig.old` 只保留占位符，**真实凭据不提交**（本仓库公开）：
