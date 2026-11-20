@@ -403,3 +403,12 @@ velocity_smoother:
     odom_duration: 0.1
     deadband_velocity: [0.0, 0.0, 0.0]
     velocity_timeout: 1.0
+
+# The 4-core Pi cannot always answer a bond heartbeat inside the 4 s default:
+# nav2 then declares "SERVER x IS DOWN" and shuts the whole stack down mid-run.
+# 20 s is generous, and a slow-but-alive server is much better than a dead one.
+lifecycle_manager_navigation:
+  ros__parameters:
+    bond_timeout: 20.0
+    bond_respawn_max_duration: 20.0
+    attempt_respawn_reconnection: true

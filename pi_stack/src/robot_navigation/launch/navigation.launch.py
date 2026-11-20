@@ -59,6 +59,17 @@ def _make_params_file(params_file, desk_mode):
     ctrl['general_goal_checker']['xy_goal_tolerance'] = 0.20
     ctrl['general_goal_checker']['yaw_goal_tolerance'] = 0.60
 
+    # Demo-driving style: no crabbing, no in-place spin at the goal.  With the
+    # mecanum base the planner happily crabs the whole way (and that is the
+    # fastest line on the real field), but on a desk the sideways motion looks
+    # like the robot is sliding, and RotateToGoal draws little triangles at
+    # every stop.  Turning off vel_y and the goal-rotation critic makes the
+    # replay read like a normal car: forward arcs plus a few pivots.
+    ctrl['FollowPath']['min_vel_y'] = 0.0
+    ctrl['FollowPath']['max_vel_y'] = 0.0
+    ctrl['FollowPath']['RotateToGoal.scale'] = 0.0
+    ctrl['FollowPath']['RotateToGoal.slowing_factor'] = 5.0
+
     # Freeze AMCL: on a desk the real lidar sees a room, not the field, so
     # scan matching would drag the pose estimate away from the initial pose
     # and the robot would follow a path in the wrong direction.  With the

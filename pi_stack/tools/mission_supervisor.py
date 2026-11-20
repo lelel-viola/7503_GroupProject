@@ -181,7 +181,11 @@ class Supervisor(Node):
             if self._qr_pub.get_subscription_count() > 0:
                 break
             time.sleep(0.1)
-        self._qr_pub.publish(String(data=payload))
+        # Publish a few times: game_manager comes up a minute after the agent,
+        # so a single shot can land before its subscription is matched.
+        for _ in range(3):
+            self._qr_pub.publish(String(data=payload))
+            time.sleep(0.4)
         self.get_logger().info(f'[{self._elapsed():6.1f}s] sent {payload}')
 
     def _tick(self):
