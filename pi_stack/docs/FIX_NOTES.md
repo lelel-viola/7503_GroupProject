@@ -1217,3 +1217,49 @@ HFOV    : 35.8 deg      VFOV : 27.5 deg
   主点偏 88 px ≈ 5°，可能是裁切窗口本身偏心（`camera_ros` 的 Scalercrop），也可能是
   我的视角分布还不够。**下一步做物理验收**：把码牌放在 300 mm 处，用标定值跑
   `solvePnP`，读数与卷尺比，误差 < 5 % 才认。
+
+## 29. Camera field of view measured on the bench (2026-11-20)
+
+`cv2.calibrateCamera` on 40 views of the 7x5 board (29.1 mm squares, RMS 0.162 px):
+
+```
+fx, fy : 990.29, 982.50      cx, cy : 408.20, 199.72
+HFOV 35.8 deg   VFOV 27.5 deg
+```
+
+That is **half** the 66 deg in the camera datasheet: `camera_ros` at 640x480 uses a
+centre crop of the IMX708, so the number that matters for the mission is 35.8 deg,
+not the datasheet's diagonal.  fx does not depend on the square size we declare
+(x = fx*X/Z), so this result is independent of the "29.1 mm" assumption.
+
+### What it broke, and the fix that does not tilt the camera
+
+The camera sits at z = 0.1317 m and looks horizontally.  A rack plate is at
+z = 0.2325 m, so the plate rides **atan(0.1008 / d)** above the optical axis:
+16 deg at 0.35 m, 22 deg at 0.25 m.  With a half field of 13.7 deg the plate leaves
+the frame exactly when the robot gets close - which is when it needs it.
+
+Tilting the camera 17 deg fixes this (8/8, nominal 137.0 s) but the camera bracket
+cannot tilt, so the geometry was changed instead:
+
+| parameter | old | new | why |
+|---|---|---|---|
+| `APPROACH_RANGE` | 0.30 / 0.35 | 0.50 (A: 0.62) | read the plate from far enough out |
+| `STOP_RANGE` | 0.30 | 0.44 | stop servoing at 0.44 m, where the plate is still 13.5 deg up |
+| `REAR_PAD_BACK` | 0.474 | 0.474 (unchanged) | moving it out collides B's pad with rack C |
+| `rear_backoff_time` | 1.4 s (0.11 m) | 2.5 s (0.20 m) | on the rear pad the plate is 0.29 m away = 19 deg up; back off until it is in frame |
+| `sim_harness.HFOV` | 1.0 rad | 0.625 rad | 35.8 deg |
+| `sim_harness.VFOV_HALF` | 0.40 rad | 0.240 rad | 13.7 deg |
+
+Result: the last ~0.33 m of every dock is driven blind on odometry + the plate
+servo, which is what `stop_range` is for.  Full run: **8/8 scenarios, 26/26
+Monte-Carlo checks, nominal 126.9 s** (was 120.8 s with the old, wrong FOV).
+
+### Still open
+
+`cx = 408` where 320 is expected on a 640-wide image, `cy = 200` where 240 is
+expected.  A principal point that far off usually means the 40 views were all
+skewed to one side of the frame (they were: 40 % of the corners sat left of
+centre).  Check it physically: put the plate at 300 mm straight ahead and compare
+`solvePnP`'s `left` with a ruler.  A constant offset is harmless (the node centres
+on fwd/left), a scale error is not.

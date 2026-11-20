@@ -289,7 +289,7 @@ python3 tools/render_mission.py --scenario lift-fault   --out lift.mp4        # 
 python3 tools/render_mission.py --scenario rear-dock    --out rear.mp4        # C 的正面码不可读，绕到背面转 180°
 python3 tools/render_mission.py --scenario alphabetical --out alpha.mp4       # 字母序 A→B→C→D，与 nominal 相同（课程强制顺序）
 python3 tools/render_mission.py --scenario dcab         --out dcab.mp4        # 仅对照：非字母序，不合规，别拿去演示
-python3 tools/render_mission.py --scenario dfront-rear-rest --out rearrest.mp4  # D 正面、转一次、C/A/B 全背面（字母序，120.8 s 量级）
+python3 tools/render_mission.py --scenario dfront-rear-rest --out rearrest.mp4  # D 正面、转一次、C/A/B 全背面（字母序，127 s 量级）
 python3 tools/render_mission.py --scenario dfront-rear-acb  --out rearacb.mp4    # 仅对照：D,A,C,B 顺序，不合规
 #   投放槽位按距离自动挑（FIX_NOTES §15）
 ```
