@@ -953,7 +953,7 @@ class GameManager(Node):
                 DRIVE_TO_RACK, WAIT_RACK_QR, DOCK_RACK):
             self._qr_fast(True)      # keep the QR scanner in fast mode (1 Hz refresh)
 
-        if self._state in (DRIVE_TO_RACK, DRIVE_TO_DEST):
+        if self._state in (DRIVE_TO_RACK, DRIVE_TO_DEST, DRIVE_TO_REAR_PAD):
             if self._direct and self._route:
                 self._follow_route()
                 return
