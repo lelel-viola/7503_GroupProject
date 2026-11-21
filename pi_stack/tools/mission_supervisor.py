@@ -56,6 +56,7 @@ class Supervisor(Node):
         self._timeout = timeout
         self._start = time.monotonic()
         self._started = False
+        self._last_start = -99.0
         self._state = None
         self._state_since = None
         self._done = False
@@ -189,9 +190,15 @@ class Supervisor(Node):
         self.get_logger().info(f'[{self._elapsed():6.1f}s] sent {payload}')
 
     def _tick(self):
-        if not self._started and self._elapsed() > 3.0:
-            self._started = True
-            self._send('START')
+        # The node comes up long after this process, and a one-shot START is easy
+        # to miss while discovery is still settling: repeat it for the first
+        # minute until a rack is queued.
+        if self._elapsed() > 3.0 and self._elapsed() < 63.0:
+            now = self._elapsed()
+            if now - self._last_start > 10.0:
+                self._last_start = now
+                self._send('START')
+                self._started = True
         if self._done or self._elapsed() > self._timeout:
             raise SystemExit
 

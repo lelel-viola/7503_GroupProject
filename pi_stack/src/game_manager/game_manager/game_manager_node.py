@@ -99,6 +99,11 @@ class GameManager(Node):
         # the simulator moves the robot, instead of asking Nav2 for a curve.
         self.declare_parameter('direct_drive', False)
         self.declare_parameter('direct_speed', 0.18)
+        # route_script: JSON dumped by tools/dump_sim_route.py.  When set, every
+        # navigation leg is taken verbatim from the recording, so the real robot
+        # drives exactly the polyline the simulator drew (same lengths, same
+        # corners).  Any retry would desynchronise the two, so it is bench-only.
+        self.declare_parameter('route_script', '')
         self.declare_parameter('rack_scan_timeout', 15.0)
         self.declare_parameter('end_scan_timeout', 20.0)
         self.declare_parameter('lift_time', 1.5)
@@ -345,6 +350,17 @@ class GameManager(Node):
         self._goal_rejects = 0
         self._retry_goal_at = None
         self._direct = bool(self.get_parameter('direct_drive').value)
+        self._script = []
+        self._script_i = 0
+        script = self.get_parameter('route_script').value or ''
+        if script:
+            try:
+                with open(script, encoding='utf-8') as fh:
+                    self._script = json.load(fh).get('legs', [])
+                self.get_logger().info('route script: %d legs from %s'
+                                       % (len(self._script), script))
+            except OSError as exc:
+                self.get_logger().warn('route script %s: %s' % (script, exc))
         self._direct_speed = float(self.get_parameter('direct_speed').value)
         self._route = []
         self._route_i = 0
@@ -708,6 +724,20 @@ class GameManager(Node):
             c, s_ = math.cos(pose.yaw), math.sin(pose.yaw)
             extra = ((self._plate_to_center * c, self._plate_to_center * s_,
                       0.075, 0.180),)
+        if self._script and self._script_i < len(self._script):
+            leg = self._script[self._script_i]
+            self._script_i += 1
+            pts = [(pose.x, pose.y)] + [(p[0], p[1]) for p in leg['route'][1:]]
+            self._route = pts
+            self._route_i = 1
+            self._route_goal = (x, y, yaw)
+            length = sum(math.hypot(pts[i + 1][0] - pts[i][0],
+                                    pts[i + 1][1] - pts[i][1])
+                         for i in range(len(pts) - 1))
+            self.get_logger().info(
+                f'scripted leg {self._script_i}/{len(self._script)}: '
+                f'{len(pts) - 1} legs, {length:.2f} m')
+            return
         racks = self._racks_for_route()
         # Carrying a rack needs a bigger tracking margin than the bare chassis:
         # the 350 mm plate turns a 1 mm planning graze into a real hit.

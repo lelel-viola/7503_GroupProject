@@ -19,6 +19,7 @@ def generate_launch_description():
     use_docking = LaunchConfiguration('use_docking')
     mission_timeout = LaunchConfiguration('mission_timeout')
     direct_drive = LaunchConfiguration('direct_drive')
+    route_script = LaunchConfiguration('route_script')
     direct_speed = LaunchConfiguration('direct_speed')
     params_file = PathJoinSubstitution([
         FindPackageShare('game_manager'), 'config', 'game_params.yaml'])
@@ -34,6 +35,7 @@ def generate_launch_description():
         # of letting Nav2 curve around inflation.
         DeclareLaunchArgument('direct_drive', default_value='false'),
         DeclareLaunchArgument('direct_speed', default_value='0.18'),
+        DeclareLaunchArgument('route_script', default_value=''),
         Node(
             package='game_manager',
             executable='game_manager',
@@ -46,6 +48,7 @@ def generate_launch_description():
                                                   value_type=float),
                 'direct_drive': ParameterValue(direct_drive, value_type=bool),
                 'direct_speed': ParameterValue(direct_speed, value_type=float),
+                'route_script': route_script,
             }],
         ),
     ])

@@ -53,6 +53,7 @@ FOOT_X, FOOT_Y = 0.1244, 0.1045
 # How far the chassis centre must stay from a rack box when planning a route: one half
 # width of the planning footprint, so a route that clears this cannot cut a rack corner.
 PATH_INFLATE = 0.11            # 圆近似，只用来外扩候选绕行点
+ROUTE_LOG = []                     # every planned leg (tools/dump_sim_route.py)
 PATH_HX, PATH_HY = 0.1244, 0.1045   # 车体半宽半长（含每边 1 cm 安全边）
 # The two plates the organisers put out themselves.  Both are ESTIMATES: the
 # start post stands just outside the start zone, the END plate somewhere on the
@@ -542,6 +543,9 @@ class World:
             self.nav_fail_n -= 1
             ok = False
         route = self.plan_route(rb.x, rb.y, x, y)
+        ROUTE_LOG.append({'goal': [round(x, 4), round(y, 4), round(wrap(yaw), 4)],
+                          'start': [round(rb.x, 4), round(rb.y, 4)],
+                          'route': [[round(px, 4), round(py, 4)] for px, py in route]})
         dist = sum(math.dist(route[i], route[i + 1]) for i in range(len(route) - 1))
         # mecanum: strafe to the goal, no turning. The only rotation is the in-place
         # spin to the requested heading (1.5 rad/s); zero for every pose in this

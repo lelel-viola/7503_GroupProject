@@ -48,6 +48,9 @@ RVIS=0
 MAP=""
 SERIAL_PORT=""
 BENCH=0
+# bench only: replay the recorded simulation polyline when the file exists
+ROUTE_SCRIPT=${ROUTE_SCRIPT:-$HOME/dase7503/routes_abcd.json}
+[ -f "$ROUTE_SCRIPT" ] || ROUTE_SCRIPT=
 LOWPOWER=0
 ULTRA=0
 TRIM_NAV2=${TRIM_NAV2:-0}
@@ -285,6 +288,7 @@ if [ "$BENCH" -eq 1 ]; then
     # Bench: heading-locked straight lines, the way the simulator moves the
     # robot.  Nav2 still runs (it owns the TF tree) but the mission skips it.
     GM_ARGS+=("direct_drive:=true" "direct_speed:=0.18")
+        if [ -n "$ROUTE_SCRIPT" ]; then GM_ARGS+=("route_script:=$ROUTE_SCRIPT"); fi
 fi
 start_bg game_manager ros2 launch game_manager game_manager.launch.py "${GM_ARGS[@]}"
 
