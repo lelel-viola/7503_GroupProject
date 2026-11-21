@@ -49,7 +49,11 @@ MAP=""
 SERIAL_PORT=""
 BENCH=0
 # bench only: replay the recorded simulation polyline when the file exists
-ROUTE_SCRIPT=${ROUTE_SCRIPT:-$HOME/dase7503/routes_abcd.json}
+# The recorded sim route is opt-in: it assumes every leg starts exactly
+# where the previous one ended, and it ignores racks already parked in the
+# destination zone, so replaying it verbatim cuts through them.  A* stays
+# the default; set ROUTE_SCRIPT=... to compare against a recording.
+ROUTE_SCRIPT=${ROUTE_SCRIPT:-}
 [ -f "$ROUTE_SCRIPT" ] || ROUTE_SCRIPT=
 LOWPOWER=0
 ULTRA=0

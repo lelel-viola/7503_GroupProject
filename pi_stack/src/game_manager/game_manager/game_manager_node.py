@@ -727,7 +727,20 @@ class GameManager(Node):
         if self._script and self._script_i < len(self._script):
             leg = self._script[self._script_i]
             self._script_i += 1
-            pts = [(pose.x, pose.y)] + [(p[0], p[1]) for p in leg['route'][1:]]
+            sim = [(p[0], p[1]) for p in leg['route']]
+            # The script was recorded in the simulator, where each leg starts
+            # exactly where the previous one ended.  On the bench the robot
+            # stops a few centimetres off, so jumping straight to the second
+            # scripted point cuts corners through racks.  Plan a short, safe
+            # connector from where we actually are to the scripted start.
+            lead = plan_route(
+                pose.x, pose.y, sim[0][0], sim[0][1], self._racks_for_route(),
+                hx, hy, extra=extra, pad=0.09 if carrying else 0.06)
+            pts = lead + sim[1:]
+            if len(lead) > 2:
+                self.get_logger().info(
+                    f'scripted leg {self._script_i}/{len(self._script)}: '
+                    f'joining the recorded route from (%.2f, %.2f)' % (pose.x, pose.y))
             self._route = pts
             self._route_i = 1
             self._route_goal = (x, y, yaw)
