@@ -717,13 +717,33 @@ class GameManager(Node):
         # After LIFT_UP the rack rides on the plate: it sweeps 0.35 m across and
         # 0.14 m along, centred 0.074 m ahead of base_link.  It has to be planned
         # for exactly like the chassis, otherwise the plate clips the next rack.
+        # When a rack is on the plate the thing that can hit the next rack is the
+        # load, not the chassis: 0.35 m across, centred 0.074 m ahead.  So the whole
+        # plan is done in the *load* frame -- start and goal shifted forward by that
+        # offset, mover box = the rack itself -- and shifted back before driving.
+        # That is exactly how the simulator plans it, which is why the polylines
+        # coming out of the two now match.
         carrying = self._state in (LIFT_UP, DRIVE_TO_DEST, DOCK_SLOT, LIFT_DOWN)
-        hx, hy = 0.1245, 0.1045
-        extra = ()
         if carrying and self._current_rack is not None:
             c, s_ = math.cos(pose.yaw), math.sin(pose.yaw)
-            extra = ((self._plate_to_center * c, self._plate_to_center * s_,
-                      0.075, 0.180),)
+            ox, oy = self._plate_to_center * c, self._plate_to_center * s_
+            hx, hy = 0.07, 0.175
+        else:
+            ox = oy = 0.0
+            hx, hy = 0.1245, 0.1045
+        extra = ()
+
+        def plan(fx, fy, tx, ty):
+            pts = plan_route(fx + ox, fy + oy, tx + ox, ty + oy,
+                             self._racks_for_route(), hx, hy, extra=extra,
+                             pad=0.02 if carrying else 0.06,
+                             on_fallback=lambda *a: self.get_logger().warn(
+                                 'no collision-free route to (%.2f, %.2f); '
+                                 'driving a straight line' % (tx, ty)))
+            pts = [(px - ox, py - oy) for px, py in pts]
+            pts[0] = (fx, fy)
+            pts[-1] = (tx, ty)
+            return pts
         if self._script and self._script_i < len(self._script):
             leg = self._script[self._script_i]
             self._script_i += 1
@@ -733,9 +753,7 @@ class GameManager(Node):
             # stops a few centimetres off, so jumping straight to the second
             # scripted point cuts corners through racks.  Plan a short, safe
             # connector from where we actually are to the scripted start.
-            lead = plan_route(
-                pose.x, pose.y, sim[0][0], sim[0][1], self._racks_for_route(),
-                hx, hy, extra=extra, pad=0.09 if carrying else 0.06)
+            lead = plan(pose.x, pose.y, sim[0][0], sim[0][1])
             pts = lead + sim[1:]
             if len(lead) > 2:
                 self.get_logger().info(
@@ -751,15 +769,7 @@ class GameManager(Node):
                 f'scripted leg {self._script_i}/{len(self._script)}: '
                 f'{len(pts) - 1} legs, {length:.2f} m')
             return
-        racks = self._racks_for_route()
-        # Carrying a rack needs a bigger tracking margin than the bare chassis:
-        # the 350 mm plate turns a 1 mm planning graze into a real hit.
-        route = plan_route(
-            pose.x, pose.y, x, y, racks, hx, hy, extra=extra,
-            pad=0.09 if carrying else 0.06,
-            on_fallback=lambda a, b, c, d: self.get_logger().warn(
-                'no collision-free route to (%.2f, %.2f); driving a straight line'
-                % (c, d)))
+        route = plan(pose.x, pose.y, x, y)
         self._route = route
         self._route_i = 1
         self._route_goal = (x, y, yaw)
