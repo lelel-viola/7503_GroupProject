@@ -10,6 +10,7 @@
 | --- | --- | --- | --- | --- | --- |
 | 2026-11-20 | 4/4，score 20 | 143 s | 1 次（A 重试后成功） | 16.52 m | `bench_2026-11-20_4of4.png` |
 | **2026-11-22** | **4/4，score 20** | **143.8 s** | **0 次** | **16.52 m** | `bench_2026-11-22_4of4.png` |
+| 2026-11-22 第二轮 | 4/4，score 20 | 145 s | **0 次** | 见 `bench_2026-11-22_run2_pose.csv` | `bench_2026-11-22_run2_replay.mp4` |
 
 两次跑的都是同一套状态机（`game_manager_node.py`），差别是 11-22 那轮改用**墙插电源**（5 V 轨
 5.119 V、`throttled=0x0`，此前电池经扩展板只有 4.72 V，跑到 120 s 必掉电）并把
@@ -48,6 +49,25 @@
 
 蓝 = 去货架、橙 = 对接（舵机在这里动作）、绿 = 带货架去投放区、红 = 下放、灰 = 其它/转身。
 白圈 = 取到二维码的位置（字母是货架），X + 数字 = 四个投放槽。
+
+## 2026-11-22 第二轮（同一天，为出回放重跑）
+
+| 项 | 值 |
+| --- | --- |
+| 结果 | 4/4，score 20，END QR 扫到 |
+| 任务时长 | START 1795282001.5 → END 1795282146.4 = **144.9 s** |
+| 逐架送达 | +0 / +41 / +23 / +38 s |
+| 取码 | `RACKA_4X6M` → `RACKB_7K2P` → `RACKC_9Q1L` → `RACKD_3W8N` |
+| 导航失败 | **0 次** |
+| 回放 | `bench_2026-11-22_run2_replay.mp4`（15 fps，2411 帧，160 s，含状态/载重/升降/速度指令 HUD） |
+| 原始数据 | `bench_2026-11-22_run2_{pose.csv,monitor.csv,game_manager.log}` |
+
+回放由 `pi_stack/tools/replay_real.py` 从上面三份日志离线渲染，不依赖 ROS：
+
+```bash
+python3 pi_stack/tools/replay_real.py pose.csv game_manager.log \
+        --monitor monitor.csv --out replay.mp4 --fps 15
+```
 
 ## 跑之前修掉的三件事
 

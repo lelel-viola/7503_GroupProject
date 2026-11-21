@@ -1,0 +1,92 @@
+[INFO] [launch]: All log files can be found below /home/rsi-bd-11/.ros/log/2026-11-22-01-26-20-304589-rsi-bd-11-7497
+[INFO] [launch]: Default logging verbosity is set to INFO
+[INFO] [game_manager-1]: process started with pid [7569]
+[game_manager-1] [INFO] [1795281987.367925358] [game_manager]: state -> WAIT_START
+[game_manager-1] [INFO] [1795281987.374512296] [game_manager]: game_manager ready in Nav2 mode; waiting for START QR
+[game_manager-1] [INFO] [1795282001.471715363] [game_manager]: START scanned; 4 racks queued: A, B, C, D
+[game_manager-1] [INFO] [1795282001.473561132] [game_manager]: state -> DRIVE_TO_RACK
+[game_manager-1] [INFO] [1795282001.474174771] [game_manager]: driving to (2.14, 0.22, 3.14)
+[game_manager-1] [INFO] [1795282001.934266235] [game_manager]: START QR ignored (mission already on)
+[game_manager-1] [INFO] [1795282002.471609356] [game_manager]: START QR ignored (mission already on)
+[game_manager-1] [INFO] [1795282007.754409923] [game_manager]: state -> WAIT_RACK_QR
+[game_manager-1] [INFO] [1795282007.759166027] [game_manager]: at rack A; waiting for its QR
+[game_manager-1] [INFO] [1795282007.769447203] [game_manager]: rack QR confirmed: RACKA_4X6M
+[game_manager-1] [INFO] [1795282007.770275967] [game_manager]: state -> DOCK_RACK
+[game_manager-1] [INFO] [1795282007.770947807] [game_manager]: docking with rack A: centring on its QR plate
+[game_manager-1] [INFO] [1795282013.422967536] [game_manager]: plate centred; rack centre (1.332, 0.325) from the QR
+[game_manager-1] [INFO] [1795282019.469644065] [game_manager]: under rack A (centre from QR)
+[game_manager-1] [INFO] [1795282019.470623397] [game_manager]: state -> LIFT_UP
+[game_manager-1] [INFO] [1795282019.472074199] [game_manager]: lift up for rack A
+[game_manager-1] [INFO] [1795282021.069950928] [game_manager]: drop slot 1 at (0.20, 0.52)
+[game_manager-1] [INFO] [1795282021.070803799] [game_manager]: state -> DRIVE_TO_DEST
+[game_manager-1] [INFO] [1795282021.071358453] [game_manager]: driving to (0.55, 0.52, 3.14)
+[game_manager-1] [INFO] [1795282024.305756895] [game_manager]: state -> DOCK_SLOT
+[game_manager-1] [INFO] [1795282024.306534155] [game_manager]: driving into the slot at (0.20, 0.52)
+[game_manager-1] [INFO] [1795282029.521734722] [game_manager]: state -> LIFT_DOWN
+[game_manager-1] [INFO] [1795282031.069675281] [game_manager]: state -> EXIT_SLOT
+[game_manager-1] [INFO] [1795282033.320446313] [game_manager]: shipment delivered (1 total, score 5)
+[game_manager-1] [INFO] [1795282033.328904413] [game_manager]: state -> DRIVE_TO_RACK
+[game_manager-1] [INFO] [1795282033.329523267] [game_manager]: driving to (2.62, 1.61, 3.14)
+[game_manager-1] [INFO] [1795282047.580613771] [game_manager]: state -> WAIT_RACK_QR
+[game_manager-1] [INFO] [1795282047.584950996] [game_manager]: at rack B; waiting for its QR
+[game_manager-1] [INFO] [1795282047.669542776] [game_manager]: rack QR confirmed: RACKB_7K2P
+[game_manager-1] [INFO] [1795282047.670512988] [game_manager]: state -> DOCK_RACK
+[game_manager-1] [INFO] [1795282047.671527199] [game_manager]: docking with rack B: centring on its QR plate
+[game_manager-1] [WARN] [1795282048.528935521] [game_manager]: rack B: plate not in frame; backing off 0.11 m and looking again
+[game_manager-1] [INFO] [1795282051.470501011] [game_manager]: plate centred; rack centre (1.933, 1.607) from the QR
+[game_manager-1] [INFO] [1795282057.469503490] [game_manager]: under rack B (centre from QR)
+[game_manager-1] [INFO] [1795282057.471231268] [game_manager]: state -> LIFT_UP
+[game_manager-1] [INFO] [1795282057.472108499] [game_manager]: lift up for rack B
+[game_manager-1] [INFO] [1795282059.069661858] [game_manager]: drop slot 2 at (0.20, 1.48)
+[game_manager-1] [INFO] [1795282059.071782419] [game_manager]: state -> DRIVE_TO_DEST
+[game_manager-1] [INFO] [1795282059.072484971] [game_manager]: driving to (0.55, 1.48, 3.14)
+[game_manager-1] [INFO] [1795282064.727456318] [game_manager]: state -> DOCK_SLOT
+[game_manager-1] [INFO] [1795282064.728707017] [game_manager]: driving into the slot at (0.20, 1.48)
+[game_manager-1] [INFO] [1795282070.271660440] [game_manager]: state -> LIFT_DOWN
+[game_manager-1] [INFO] [1795282071.869656818] [game_manager]: state -> EXIT_SLOT
+[game_manager-1] [INFO] [1795282074.422690764] [game_manager]: shipment delivered (2 total, score 10)
+[game_manager-1] [INFO] [1795282074.426132289] [game_manager]: state -> DRIVE_TO_RACK
+[game_manager-1] [INFO] [1795282074.426789896] [game_manager]: driving to (1.82, 1.46, 3.14)
+[game_manager-1] [INFO] [1795282086.267740865] [game_manager]: state -> WAIT_RACK_QR
+[game_manager-1] [INFO] [1795282086.268877377] [game_manager]: at rack C; waiting for its QR
+[game_manager-1] [INFO] [1795282086.369429364] [game_manager]: rack QR confirmed: RACKC_9Q1L
+[game_manager-1] [INFO] [1795282086.370677113] [game_manager]: state -> DOCK_RACK
+[game_manager-1] [INFO] [1795282086.371490082] [game_manager]: docking with rack C: centring on its QR plate
+[game_manager-1] [WARN] [1795282087.219991151] [game_manager]: rack C: plate not in frame; backing off 0.11 m and looking again
+[game_manager-1] [INFO] [1795282090.326355958] [game_manager]: plate centred; rack centre (1.133, 1.463) from the QR
+[game_manager-1] [INFO] [1795282096.169904059] [game_manager]: under rack C (centre from QR)
+[game_manager-1] [INFO] [1795282096.174247478] [game_manager]: state -> LIFT_UP
+[game_manager-1] [INFO] [1795282096.179805404] [game_manager]: lift up for rack C
+[game_manager-1] [INFO] [1795282097.769998697] [game_manager]: drop slot 4 at (0.55, 1.48)
+[game_manager-1] [INFO] [1795282097.772617629] [game_manager]: state -> DRIVE_TO_DEST
+[game_manager-1] [INFO] [1795282097.773390838] [game_manager]: driving to (0.90, 1.48, 3.14)
+[game_manager-1] [INFO] [1795282098.408993789] [game_manager]: state -> DOCK_SLOT
+[game_manager-1] [INFO] [1795282098.409774184] [game_manager]: driving into the slot at (0.55, 1.48)
+[game_manager-1] [INFO] [1795282103.984307689] [game_manager]: state -> LIFT_DOWN
+[game_manager-1] [INFO] [1795282105.573455288] [game_manager]: state -> EXIT_SLOT
+[game_manager-1] [INFO] [1795282108.220067527] [game_manager]: shipment delivered (3 total, score 15)
+[game_manager-1] [INFO] [1795282108.222853947] [game_manager]: state -> DRIVE_TO_RACK
+[game_manager-1] [INFO] [1795282108.223756854] [game_manager]: driving to (2.52, 0.62, 3.14)
+[game_manager-1] [INFO] [1795282121.071423271] [game_manager]: state -> WAIT_RACK_QR
+[game_manager-1] [INFO] [1795282121.076279261] [game_manager]: at rack D; waiting for its QR
+[game_manager-1] [INFO] [1795282121.171857914] [game_manager]: rack QR confirmed: RACKD_3W8N
+[game_manager-1] [INFO] [1795282121.178390405] [game_manager]: state -> DOCK_RACK
+[game_manager-1] [INFO] [1795282121.180019148] [game_manager]: docking with rack D: centring on its QR plate
+[game_manager-1] [WARN] [1795282122.020653010] [game_manager]: rack D: plate not in frame; backing off 0.11 m and looking again
+[game_manager-1] [INFO] [1795282124.973760233] [game_manager]: plate centred; rack centre (1.833, 0.624) from the QR
+[game_manager-1] [INFO] [1795282130.869591778] [game_manager]: under rack D (centre from QR)
+[game_manager-1] [INFO] [1795282130.870883590] [game_manager]: state -> LIFT_UP
+[game_manager-1] [INFO] [1795282130.871797937] [game_manager]: lift up for rack D
+[game_manager-1] [INFO] [1795282132.469524293] [game_manager]: drop slot 3 at (0.55, 0.52)
+[game_manager-1] [INFO] [1795282132.470422289] [game_manager]: state -> DRIVE_TO_DEST
+[game_manager-1] [INFO] [1795282132.471512369] [game_manager]: driving to (0.90, 0.52, 3.14)
+[game_manager-1] [INFO] [1795282136.116149072] [game_manager]: state -> DOCK_SLOT
+[game_manager-1] [INFO] [1795282136.116907426] [game_manager]: driving into the slot at (0.55, 0.52)
+[game_manager-1] [INFO] [1795282142.020248357] [game_manager]: state -> LIFT_DOWN
+[game_manager-1] [INFO] [1795282143.576276553] [game_manager]: state -> EXIT_SLOT
+[game_manager-1] [INFO] [1795282146.320070169] [game_manager]: shipment delivered (4 total, score 20)
+[game_manager-1] [INFO] [1795282146.321336017] [game_manager]: state -> WAIT_END_QR
+[game_manager-1] [INFO] [1795282146.322254936] [game_manager]: all racks delivered; waiting for END QR
+[game_manager-1] [INFO] [1795282146.370131378] [game_manager]: state -> DONE
+[game_manager-1] [INFO] [1795282146.371952348] [game_manager]: mission finished: END QR scanned; 4 shipments, score 20
+[INFO] [game_manager-1]: process has finished cleanly [pid 7569]
