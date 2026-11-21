@@ -32,6 +32,29 @@ from std_msgs.msg import String
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEF_MAP = os.path.join(HERE, '..', 'src', 'robot_navigation', 'maps')
 ROBOT_HX, ROBOT_HY = 0.1144, 0.0945        # base_link half extents (CAR CAD)
+RACK_HX, RACK_HY = 0.07, 0.175             # 140 x 350 mm cargo rack
+CLEAR_WARN, CLEAR_BAD = 0.03, 0.01         # metres of chassis-to-rack clearance
+
+
+def _rect_gap(x, y, yaw, cx, cy, ax, ay):
+    """Signed clearance between the chassis rectangle and an axis aligned rack."""
+    c, sn = math.cos(yaw), math.sin(yaw)
+    A = [(x + dx * c - dy * sn, y + dx * sn + dy * c)
+         for dx, dy in ((ROBOT_HX, ROBOT_HY), (ROBOT_HX, -ROBOT_HY),
+                        (-ROBOT_HX, -ROBOT_HY), (-ROBOT_HX, ROBOT_HY))]
+    B = [(cx + dx, cy + dy) for dx, dy in ((ax, ay), (ax, -ay), (-ax, -ay), (-ax, ay))]
+    best = -1e9
+    for poly in (A, B):
+        for i in range(4):
+            x1, y1 = poly[i]
+            x2, y2 = poly[(i + 1) % 4]
+            ex, ey = x2 - x1, y2 - y1
+            n = math.hypot(ex, ey) or 1.0
+            nx, ny = -ey / n, ex / n
+            pa = [nx * px + ny * py for px, py in A]
+            pb = [nx * px + ny * py for px, py in B]
+            best = max(best, max(min(pb) - max(pa), min(pa) - max(pb)))
+    return best
 PREVIEW = 2.5                              # px per 0.01 m of extra margin
 
 
@@ -86,6 +109,11 @@ class Board:
         self.cmd_t = 0.0
         self.odom_twist = (0.0, 0.0, 0.0)
         self.t0 = time.time()
+        self.clear = {}          # letter -> clearance (m)
+        self.min_gap = None      # worst clearance seen this session
+        self.min_gap_at = None   # (letter, x, y, t)
+        self._clear_t = 0.0
+        self._clear_fh = None
         self.params = self._load_params(params_file)
         self.map_dir = map_dir
 
@@ -106,6 +134,39 @@ class Board:
         apb = 0.1615
         return (vx - vy - wz * apb, vx + vy + wz * apb,
                 vx + vy - wz * apb, vx - vy + wz * apb)
+
+    def update_clearance(self, x, y, yaw):
+        """Chassis-to-rack clearance, 10 Hz, independent of who asks for a picture."""
+        now = time.time()
+        if now - self._clear_t < 0.10:
+            return
+        self._clear_t = now
+        gaps, worst = {}, (9.9, '')
+        for letter, rx, ry in self.racks():
+            if math.hypot(x - rx, y - ry) < 0.32:
+                continue                         # docking into this rack: overlap is intended
+            g = _rect_gap(x, y, yaw, rx, ry, RACK_HX, RACK_HY)
+            gaps[letter] = g
+            if g < worst[0]:
+                worst = (g, letter)
+        with self.lock:
+            self.clear = gaps
+            if self.min_gap is None or worst[0] < self.min_gap:
+                self.min_gap = worst[0]
+                self.min_gap_at = (worst[1], x, y, now - self.t0)
+        try:
+            if self._clear_fh is None:
+                path = os.path.join(os.path.expanduser('~'), 'dase7503', 'logs', 'clearance.csv')
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                self._clear_fh = open(path, 'w', newline='')
+                self._clear_fh.write('t,x,y,yaw,min_gap,nearest,'
+                                     + ','.join('gap_' + k for k in 'ABCD') + '\n')
+            self._clear_fh.write('%.3f,%.4f,%.4f,%.3f,%.4f,%s,%s\n' % (
+                now - self.t0, x, y, yaw, worst[0], worst[1] or '-',
+                ','.join('%.4f' % gaps.get(k, float('nan')) for k in 'ABCD')))
+            self._clear_fh.flush()
+        except OSError:
+            pass
 
     def racks(self):
         out = []
@@ -185,12 +246,18 @@ class Board:
         def to_px(x, y):
             return ((x - ox) / res * scale, (h - (y - oy) / res) * scale)
 
+        gaps = dict(self.clear)
         # racks and slots are drawn from the parameter file so they never lie
         for letter, x, y in self.racks():
             cx, cy = to_px(x, y)
             hx, hy = 0.07 / res * scale, 0.175 / res * scale
-            d.rectangle([cx - hx, cy - hy, cx + hx, cy + hy], fill=(255, 196, 60, 60),
-                        outline=(196, 130, 0, 230), width=2)
+            tight = math.hypot((pose[0] if pose else 9) - x, (pose[1] if pose else 9) - y) > 0.32 \
+                and gaps.get(letter, 9.9) < CLEAR_WARN
+            d.rectangle([cx - hx, cy - hy, cx + hx, cy + hy],
+                        fill=(255, 90, 60, 90) if gaps.get(letter, 9.9) < CLEAR_BAD
+                        else (255, 196, 60, 60) if not tight else (255, 120, 60, 90),
+                        outline=(210, 40, 40, 255) if tight else (196, 130, 0, 230),
+                        width=3 if tight else 2)
             d.text((cx - 4, cy - 8), letter, font=_font(18), fill=(90, 60, 0, 255))
         for (x, y) in self.slots():
             cx, cy = to_px(x, y)
@@ -218,8 +285,18 @@ class Board:
             d.line([front, nose], fill=(255, 60, 60, 255), width=3)
 
         head = f'{state}   lift={lift}   t={time.time() - self.t0:6.1f} s'
-        d.rectangle([0, 0, img.width, 30], fill=(255, 255, 255, 225))
-        d.text((8, 5), head, font=_font(18), fill=(20, 20, 20, 255))
+        d.rectangle([0, 0, img.width, 52], fill=(255, 255, 255, 225))
+        d.text((8, 4), head, font=_font(18), fill=(20, 20, 20, 255))
+        if self.min_gap is not None:
+            now_gap = min(gaps.values()) if gaps else float('nan')
+            now_l = min(gaps, key=gaps.get) if gaps else '-'
+            col = (200, 20, 20, 255) if now_gap < CLEAR_BAD else \
+                  (200, 100, 0, 255) if now_gap < CLEAR_WARN else (20, 110, 20, 255)
+            worst_txt = '   worst %+.3f m (%s @ %.1f s)' % (self.min_gap,
+                                                            self.min_gap_at[0],
+                                                            self.min_gap_at[3])
+            d.text((8, 28), 'clearance now %+.3f m (%s)%s' % (now_gap, now_l, worst_txt),
+                   font=_font(16), fill=col)
         for i, line in enumerate(log):
             d.text((8, 34 + i * 17), line[:78], font=_font(13), fill=(40, 40, 40, 230))
         if qr:
@@ -274,6 +351,7 @@ class Http(BaseHTTPRequestHandler):
         elif self.path.startswith('/state.json'):
             with b.lock:
                 doc = dict(pose=b.pose, state=b.state, lift=b.lift, trail=len(b.trail),
+                           min_gap=b.min_gap, clear=b.clear,
                            racks=[(a, round(x, 3), round(y, 3)) for a, x, y in b.racks()])
             self._send(json.dumps(doc, default=str).encode(), 'application/json')
         else:
@@ -400,6 +478,7 @@ def main():
             board.pose = p
             board.pose_t = time.time()
         log_pose(time.time(), p[0], p[1], p[2])
+        board.update_clearance(p[0], p[1], p[2])
 
     def on_amcl(msg):
         q = msg.pose.pose.orientation
