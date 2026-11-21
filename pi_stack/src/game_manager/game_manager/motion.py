@@ -134,3 +134,96 @@ def strafe_servo(left, fwd, stop_fwd, v_max=0.08, k=3.0, vy_max=0.10, tol=0.02):
     if vx == 0.0 and abs(vy) < 0.02:
         return 0.0, 0.0, True
     return vx, vy, False
+
+
+# ---------------------------------------------------------------- direct drive
+# Bench mode bypasses Nav2 so the real robot moves exactly like the simulator:
+# a heading-locked straight-line follower over a rack-free polyline.
+
+def _rect_hits(x, y, yaw, cx, cy, ax, ay, hx, hy, pad=0.0):
+    """True if a chassis box (hx, hy) at (x, y, yaw) overlaps an axis-aligned rack."""
+    c, s = math.cos(yaw), math.sin(yaw)
+    A = [(x + dx * c - dy * s, y + dx * s + dy * c)
+         for dx, dy in ((hx, hy), (hx, -hy), (-hx, -hy), (-hx, hy))]
+    B = [(cx + dx, cy + dy) for dx, dy in ((ax, ay), (ax, -ay), (-ax, -ay), (-ax, ay))]
+    for poly in (A, B):
+        for i in range(4):
+            x1, y1 = poly[i]
+            x2, y2 = poly[(i + 1) % 4]
+            ex, ey = x2 - x1, y2 - y1
+            n = math.hypot(ex, ey) or 1.0
+            nx, ny = -ey / n, ex / n
+            pa = [nx * px + ny * py for px, py in A]
+            pb = [nx * px + ny * py for px, py in B]
+            if min(pb) - max(pa) > pad or min(pa) - max(pb) > pad:
+                continue
+            return True
+    return False
+
+
+def seg_clear(a, b, racks, hx, hy, step=0.01, grace=0.22, pad=0.02, skip=()):
+    """True if the leg keeps the chassis clear of every rack (first `grace` m exempt)."""
+    L = math.hypot(b[0] - a[0], b[1] - a[1])
+    n = max(2, int(L / step) + 1)
+    for i in range(n + 1):
+        d = L * i / n
+        if d < grace:
+            continue
+        x = a[0] + (b[0] - a[0]) * i / n
+        y = a[1] + (b[1] - a[1]) * i / n
+        for k, (cx, cy) in racks.items():
+            if k in skip:
+                continue
+            if _rect_hits(x, y, 0.0, cx, cy, 0.07, 0.175, hx, hy, pad=pad):
+                return False
+    return True
+
+
+def plan_route(x0, y0, x1, y1, racks, hx, hy, field=(3.02, 2.00), skip=()):
+    """Shortest rack-free polyline: visibility graph over the grown rack corners."""
+    if seg_clear((x0, y0), (x1, y1), racks, hx, hy, skip=skip):
+        return [(x0, y0), (x1, y1)]
+    mx, my = hx + 0.05, hy + 0.05
+    nodes = [(x0, y0), (x1, y1)]
+    for k, (cx, cy) in racks.items():
+        if k in skip:
+            continue
+        for sx in (1, -1):
+            for sy in (1, -1):
+                nodes.append((cx + sx * (0.07 + mx), cy + sy * (0.175 + my)))
+    nodes += [(0.15, 0.15), (field[0] - 0.15, 0.15),
+              (0.15, field[1] - 0.15), (field[0] - 0.15, field[1] - 0.15)]
+    cache = {}
+
+    def clear(a, b):
+        key = (round(a[0], 2), round(a[1], 2), round(b[0], 2), round(b[1], 2))
+        if key not in cache:
+            cache[key] = seg_clear(a, b, racks, hx, hy, skip=skip)
+        return cache[key]
+
+    n = len(nodes)
+    dist = [float('inf')] * n
+    prev = [-1] * n
+    done = [False] * n
+    dist[0] = 0.0
+    for _ in range(n):
+        u = min((i for i in range(n) if not done[i]), key=lambda i: dist[i], default=-1)
+        if u < 0 or dist[u] == float('inf') or u == 1:
+            break
+        done[u] = True
+        for v in range(n):
+            if done[v] or v == u:
+                continue
+            w = math.hypot(nodes[u][0] - nodes[v][0], nodes[u][1] - nodes[v][1])
+            if dist[u] + w >= dist[v]:
+                continue
+            if clear(nodes[u], nodes[v]):
+                dist[v] = dist[u] + w
+                prev[v] = u
+    if dist[1] == float('inf'):
+        return [(x0, y0), (x1, y1)]
+    path, i = [], 1
+    while i != -1:
+        path.append(nodes[i])
+        i = prev[i]
+    return path[::-1]

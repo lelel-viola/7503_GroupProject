@@ -1590,3 +1590,49 @@ verdict: 5 V stage cannot carry the Pi on its own
    **不要在这个供电下跑正式任务**，必断。
 
 → 比赛必须换独立 5 V/5 A（buck 或 PD 充电宝），见 `hardware.md`「比赛供电方案」。
+
+## 37. bench 用 `direct_drive` 走直线的移速路径（2026-11-22）
+
+### 37.1 问题
+用户对照 `alphabetical.mp4`（仿真）说"真机运行的不对劲"：仿真里机器人沿路线**纯平移**
+（`tests/sim_harness.py` 的 `_follow_route()` 注释写着 "heading is never touched"），
+而 bench 走 Nav2 + DWB，会绕开膨胀层画弧、到点还要转个圈，肉眼完全不像同一条路线。
+
+### 37.2 改法
+`pi_stack/src/game_manager/game_manager/motion.py` 新增三个纯几何函数：
+
+| 函数 | 作用 |
+| --- | --- |
+| `_rect_hits(...)` | SAT 判矩形重叠 |
+| `seg_clear(a, b, racks, hx, hy, ...)` | 一条线段是否避得开所有货架（`grace` 米内免检＝刚抬起、还压在架子上的那一段） |
+| `plan_route(x0, y0, x1, y1, racks, hx, hy, ...)` | 直线可走就用直线，否则按"货架外扩 `hx+0.05` 的四个角 + 场地四角"建可见性图跑 Dijkstra |
+
+`game_manager_node.py`：
+- 新参数 `direct_drive`（默认 false）、`direct_speed`（默认 0.18）；
+- `_navigate_to()` 在 `direct_drive` 为真时改成 `_start_route()`，日志 `direct drive: N legs, X.XX m`；
+- `_follow_route()` 用 `strafe_cmd(pose, waypoint, pose.yaw, ...)`：**航向锁死当前朝向**，
+  所以 `wz` 恒为 0（监控 `monitor.csv` 实测 `max|wz_cmd| = 0.000`）；
+- 载货时车体框放大成 0.1745 m 半宽（货架 350 mm 长边跟着走）。
+
+`start_match.sh` 只在 `--bench` 时加 `direct_drive:=true direct_speed:=0.18`；
+比赛（`--field`）仍旧走 Nav2，一行都不改。
+
+### 37.3 结果（真 Pi、真轮子、真舵机、真相机、真雷达）
+```
+START scanned; 4 racks queued: A, B, C, D
+direct drive: 1 legs, 0.97 m     <- 起点 -> A 面
+...
+shipment delivered (4 total, score 20)
+mission finished: END QR scanned; 4 shipments, score 20
+```
+- **4/4、score 20、130.6 s**（仿真同名场景 115.7 s，差 13%）；
+- `max|wz_cmd| = 0.000`、`max|vy_cmd| = 0.120`（横移代替转向）；
+- 轨迹 15.78 m，全部是直线段，形状与 `alphabetical.mp4` 一致；
+- 证据：`docs/trails/bench_2026-11-22_direct_{trail.png,pose.csv,monitor.csv,game_manager.log}`、`docs/trails/bench_replay_direct.mp4`。
+
+### 37.4 两个踩过的坑
+- `self._direct` 等字段一开始插在 `self._last_goal = None` 之后，而那一行在 `__init__` 里
+  根本不存在（只在 `_navigate_to` 里）→ `AttributeError: 'GameManager' object has no attribute '_direct'`。
+  改成按行号插在 `self._retry_goal_at = None` 之后。
+- `_racks_for_route()` 写成 `self._params.get(...)`，节点上没有 `_params` →
+  `AttributeError ... Did you mean: '_param'?`，节点 exit 1。改成 `self._param(f'rack_{key}_cx')`。

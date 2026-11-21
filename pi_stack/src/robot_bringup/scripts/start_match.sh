@@ -49,6 +49,7 @@ MAP=""
 SERIAL_PORT=""
 BENCH=0
 LOWPOWER=0
+ULTRA=0
 TRIM_NAV2=${TRIM_NAV2:-0}
 # Start pose the field map is built around (must match game_params.yaml).
 START_X="2.72"
@@ -71,6 +72,7 @@ while [ $# -gt 0 ]; do
             [ -n "$SERIAL_PORT" ] || SERIAL_PORT=/dev/esp32
             ;;
         --low-power) LOWPOWER=1 ;;
+        --ultra-low) LOWPOWER=1 ULTRA=1 ;;
         --serial-port)
             SERIAL_PORT="${2:?--serial-port needs a device}"
             shift
@@ -211,7 +213,11 @@ if [ "$SENSORS" -eq 1 ]; then
         fi
     else
         BRINGUP_ARGS=()
-        if [ "$LOWPOWER" -eq 1 ]; then
+        if [ "$ULTRA" -eq 1 ]; then
+            # The chassis 5 V stage sags to 4.70 V under a full Nav2 load and the
+            # Pi hard-resets.  160x120 @ 1 Hz keeps the camera almost free.
+            BRINGUP_ARGS+=(width:=160 height:=120 decode_rate:=1.0 max_width:=160)
+        elif [ "$LOWPOWER" -eq 1 ]; then
             # The Pi 5 dropped to 4.72 V and rebooted with camera 640x480 + full
             # Nav2 + the live view running.  Smaller frames and a smaller decode
             # image keep the SoC off the power ceiling (see docs/FIX_NOTES §35).
@@ -274,6 +280,11 @@ if [ "$BENCH" -eq 1 ] || [ "$DESK" -eq 1 ]; then
     # racks painted into the map (desk) need far more than the 180 s the field
     # allows, and the timeout ends the run mid-drive.
     GM_ARGS+=("mission_timeout:=600.0")
+fi
+if [ "$BENCH" -eq 1 ]; then
+    # Bench: heading-locked straight lines, the way the simulator moves the
+    # robot.  Nav2 still runs (it owns the TF tree) but the mission skips it.
+    GM_ARGS+=("direct_drive:=true" "direct_speed:=0.18")
 fi
 start_bg game_manager ros2 launch game_manager game_manager.launch.py "${GM_ARGS[@]}"
 

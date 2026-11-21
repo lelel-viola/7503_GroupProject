@@ -45,8 +45,9 @@ from rclpy.node import Node
 from rclpy.time import Time
 from std_msgs.msg import Bool, Int32, String
 
-from .motion import (Pose2D, line_cmd, plate_in_map, rack_centre_from_plate,
-                     servo_cmd, strafe_cmd, strafe_line_cmd, strafe_servo, wrap)
+from .motion import (Pose2D, line_cmd, plate_in_map, plan_route,
+                     rack_centre_from_plate, servo_cmd, strafe_cmd,
+                     strafe_line_cmd, strafe_servo, wrap)
 
 try:
     from nav2_msgs.action import NavigateToPose
@@ -94,6 +95,10 @@ class GameManager(Node):
         self.declare_parameter('set_initial_pose', False)
         self.declare_parameter('dry_run_travel_time', 3.0)
         self.declare_parameter('mission_timeout', 180.0)
+        # Bench/demo: drive straight to each goal with the heading locked, the way
+        # the simulator moves the robot, instead of asking Nav2 for a curve.
+        self.declare_parameter('direct_drive', False)
+        self.declare_parameter('direct_speed', 0.18)
         self.declare_parameter('rack_scan_timeout', 15.0)
         self.declare_parameter('end_scan_timeout', 20.0)
         self.declare_parameter('lift_time', 1.5)
@@ -339,6 +344,11 @@ class GameManager(Node):
         self._fast_ticks = 0
         self._goal_rejects = 0
         self._retry_goal_at = None
+        self._direct = bool(self.get_parameter('direct_drive').value)
+        self._direct_speed = float(self.get_parameter('direct_speed').value)
+        self._route = []
+        self._route_i = 0
+        self._route_goal = None
 
         self._set_state(WAIT_START)
         self._publish_score()
@@ -641,6 +651,9 @@ class GameManager(Node):
             self._dest_attempts = 0
         self.get_logger().info(
             f'driving to ({x:.2f}, {y:.2f}, {yaw:.2f})')
+        if self._direct:
+            self._start_route(x, y, yaw)
+            return
         if not self._use_nav2:
             self._arrive_at = self._now_plus(self._dry_run_time)
             return
@@ -654,6 +667,54 @@ class GameManager(Node):
         goal.pose = self._pose(x, y, yaw)
         self._nav_client.send_goal_async(goal).add_done_callback(
             self._on_goal_response)
+
+    def _racks_for_route(self):
+        out = {}
+        for letter in self._rack_order:
+            key = letter.lower()
+            cx = self._param(f'rack_{key}_cx')
+            cy = self._param(f'rack_{key}_cy')
+            if cx is not None and cy is not None:
+                out[letter] = (float(cx), float(cy))
+        return out
+
+    def _start_route(self, x, y, yaw):
+        pose = self._get_pose()
+        if pose is None:
+            self._arrive_at = self._now_plus(self._dry_run_time)
+            return
+        # After LIFT_UP the rack rides on the plate: the chassis is 0.35 m wide in y.
+        carrying = self._state in (LIFT_UP, DRIVE_TO_DEST, DOCK_SLOT, LIFT_DOWN)
+        hx = 0.1745 if carrying else 0.1245
+        hy = 0.1745 if carrying else 0.1045
+        racks = self._racks_for_route()
+        route = plan_route(pose.x, pose.y, x, y, racks, hx, hy)
+        self._route = route
+        self._route_i = 1
+        self._route_goal = (x, y, yaw)
+        self.get_logger().info(
+            f'direct drive: {len(route) - 1} legs, {sum(((route[i+1][0]-route[i][0])**2 + (route[i+1][1]-route[i][1])**2) ** 0.5 for i in range(len(route)-1)):.2f} m')
+
+    def _follow_route(self):
+        pose = self._get_pose()
+        if pose is None or not self._route:
+            return
+        if self._route_i >= len(self._route):
+            self._cmd(0.0, 0.0)
+            self._route = []
+            self._on_arrival()
+            return
+        tx, ty = self._route[self._route_i]
+        vx, vy, done = strafe_cmd(pose, (tx, ty), pose.yaw,
+                                  v_max=self._direct_speed, k=3.0, tol=0.035)
+        if done:
+            self._route_i += 1
+            if self._route_i >= len(self._route):
+                self._route = []
+                self._cmd(0.0, 0.0)
+                self._on_arrival()
+            return
+        self._cmd(vx, 0.0, vy)
 
     def _pose(self, x, y, yaw):
         msg = PoseStamped()
@@ -835,6 +896,9 @@ class GameManager(Node):
             self._qr_fast(True)      # keep the QR scanner in fast mode (1 Hz refresh)
 
         if self._state in (DRIVE_TO_RACK, DRIVE_TO_DEST):
+            if self._direct and self._route:
+                self._follow_route()
+                return
             if self._arrive_at is not None and now >= self._arrive_at:
                 self._arrive_at = None
                 self._on_arrival()
