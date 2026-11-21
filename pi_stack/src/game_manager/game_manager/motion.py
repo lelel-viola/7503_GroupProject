@@ -156,13 +156,22 @@ def _rect_hits(x, y, yaw, cx, cy, ax, ay, hx, hy, pad=0.0):
             pa = [nx * px + ny * py for px, py in A]
             pb = [nx * px + ny * py for px, py in B]
             if min(pb) - max(pa) > pad or min(pa) - max(pb) > pad:
-                continue
-            return True
-    return False
+                return False          # a separating axis: the boxes are apart
+    return True                       # no separating axis: they overlap
 
 
-def seg_clear(a, b, racks, hx, hy, step=0.01, grace=0.22, pad=0.02, skip=()):
-    """True if the leg keeps the chassis clear of every rack (first `grace` m exempt)."""
+def seg_clear(a, b, racks, hx, hy, step=0.01, grace=0.22, pad=0.06, skip=(),
+              extra=()):
+    """True if the leg keeps every box clear of the racks (first `grace` m exempt).
+
+    `pad` is the tracking margin: the follower only guarantees `tol` = 0.035 m
+    on each waypoint, so 0.02 m of pure geometry was not enough (a bench run
+    grazed rack C with a 0.000 m gap).
+
+    `extra` holds additional boxes that ride along with the robot, as
+    ``(offset_x, offset_y, half_x, half_y)`` in the world frame: the rack on the
+    plate sweeps 0.35 m across and 0.14 m along, so it is checked separately.
+    """
     L = math.hypot(b[0] - a[0], b[1] - a[1])
     n = max(2, int(L / step) + 1)
     for i in range(n + 1):
@@ -171,19 +180,24 @@ def seg_clear(a, b, racks, hx, hy, step=0.01, grace=0.22, pad=0.02, skip=()):
             continue
         x = a[0] + (b[0] - a[0]) * i / n
         y = a[1] + (b[1] - a[1]) * i / n
-        for k, (cx, cy) in racks.items():
-            if k in skip:
-                continue
-            if _rect_hits(x, y, 0.0, cx, cy, 0.07, 0.175, hx, hy, pad=pad):
-                return False
+        for bx, by, bxh, byh in ((0.0, 0.0, hx, hy),) + tuple(extra):
+            for k, (cx, cy) in racks.items():
+                if k in skip:
+                    continue
+                if _rect_hits(x + bx, y + by, 0.0, cx, cy, 0.07, 0.175,
+                              bxh, byh, pad=pad):
+                    return False
     return True
 
 
-def plan_route(x0, y0, x1, y1, racks, hx, hy, field=(3.02, 2.00), skip=()):
+def plan_route(x0, y0, x1, y1, racks, hx, hy, field=(3.02, 2.00), skip=(),
+               extra=(), pad=0.06):
     """Shortest rack-free polyline: visibility graph over the grown rack corners."""
-    if seg_clear((x0, y0), (x1, y1), racks, hx, hy, skip=skip):
+    if seg_clear((x0, y0), (x1, y1), racks, hx, hy, skip=skip, extra=extra, pad=pad):
         return [(x0, y0), (x1, y1)]
-    mx, my = hx + 0.05, hy + 0.05
+    ex_x = max([hx] + [abs(o[0]) + o[2] for o in extra])
+    ex_y = max([hy] + [abs(o[1]) + o[3] for o in extra])
+    mx, my = ex_x + 0.05, ex_y + 0.05
     nodes = [(x0, y0), (x1, y1)]
     for k, (cx, cy) in racks.items():
         if k in skip:
@@ -198,7 +212,8 @@ def plan_route(x0, y0, x1, y1, racks, hx, hy, field=(3.02, 2.00), skip=()):
     def clear(a, b):
         key = (round(a[0], 2), round(a[1], 2), round(b[0], 2), round(b[1], 2))
         if key not in cache:
-            cache[key] = seg_clear(a, b, racks, hx, hy, skip=skip)
+            cache[key] = seg_clear(a, b, racks, hx, hy, skip=skip,
+                                   extra=extra, pad=pad)
         return cache[key]
 
     n = len(nodes)
@@ -221,6 +236,8 @@ def plan_route(x0, y0, x1, y1, racks, hx, hy, field=(3.02, 2.00), skip=()):
                 dist[v] = dist[u] + w
                 prev[v] = u
     if dist[1] == float('inf'):
+        # No rack-free polyline exists (very tight field): creep straight and let
+        # the caller see a single leg rather than looping forever.
         return [(x0, y0), (x1, y1)]
     path, i = [], 1
     while i != -1:

@@ -669,6 +669,21 @@ class GameManager(Node):
             self._on_goal_response)
 
     def _racks_for_route(self):
+        """Standing racks plus every rack already parked in the destination zone.
+
+        A rack that has been delivered is no longer at its nominal centre, so the
+        destination slot takes its place in the obstacle list."""
+        out = {}
+        for letter, (cx, cy) in self._nominal_racks().items():
+            if letter in self._delivered or letter == self._current_rack:
+                continue
+            out[letter] = (cx, cy)
+        for i, slot in enumerate(self._destination_points or ()):
+            if i < len(self._delivered):
+                out[f'parked{i}'] = (slot[0], slot[1])
+        return out
+
+    def _nominal_racks(self):
         out = {}
         for letter in self._rack_order:
             key = letter.lower()
@@ -683,12 +698,21 @@ class GameManager(Node):
         if pose is None:
             self._arrive_at = self._now_plus(self._dry_run_time)
             return
-        # After LIFT_UP the rack rides on the plate: the chassis is 0.35 m wide in y.
+        # After LIFT_UP the rack rides on the plate: it sweeps 0.35 m across and
+        # 0.14 m along, centred 0.074 m ahead of base_link.  It has to be planned
+        # for exactly like the chassis, otherwise the plate clips the next rack.
         carrying = self._state in (LIFT_UP, DRIVE_TO_DEST, DOCK_SLOT, LIFT_DOWN)
-        hx = 0.1745 if carrying else 0.1245
-        hy = 0.1745 if carrying else 0.1045
+        hx, hy = 0.1245, 0.1045
+        extra = ()
+        if carrying and self._current_rack is not None:
+            c, s_ = math.cos(pose.yaw), math.sin(pose.yaw)
+            extra = ((self._plate_to_center * c, self._plate_to_center * s_,
+                      0.075, 0.180),)
         racks = self._racks_for_route()
-        route = plan_route(pose.x, pose.y, x, y, racks, hx, hy)
+        # Carrying a rack needs a bigger tracking margin than the bare chassis:
+        # the 350 mm plate turns a 1 mm planning graze into a real hit.
+        route = plan_route(pose.x, pose.y, x, y, racks, hx, hy, extra=extra,
+                           pad=0.09 if carrying else 0.06)
         self._route = route
         self._route_i = 1
         self._route_goal = (x, y, yaw)
@@ -706,7 +730,7 @@ class GameManager(Node):
             return
         tx, ty = self._route[self._route_i]
         vx, vy, done = strafe_cmd(pose, (tx, ty), pose.yaw,
-                                  v_max=self._direct_speed, k=3.0, tol=0.035)
+                                  v_max=self._direct_speed, k=3.0, tol=0.020)
         if done:
             self._route_i += 1
             if self._route_i >= len(self._route):

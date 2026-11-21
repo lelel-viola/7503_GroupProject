@@ -1636,3 +1636,39 @@ mission finished: END QR scanned; 4 shipments, score 20
   改成按行号插在 `self._retry_goal_at = None` 之后。
 - `_racks_for_route()` 写成 `self._params.get(...)`，节点上没有 `_params` →
   `AttributeError ... Did you mean: '_param'?`，节点 exit 1。改成 `self._param(f'rack_{key}_cx')`。
+
+## 38. 举起的货架必须当车的一部分来避让（2026-11-22）
+
+### 38.1 用户报的现象
+"车返回时撞到了 B，当车举起 B 时向前走撞到了 C，返回时又撞到了 D" —— 三条都对，而且是同一个原因。
+
+### 38.2 三个真 bug
+1. **`_rect_hits()` 的 SAT 写反了**（`motion.py`）：循环里遇到一条分离轴就
+   `return True`，正好相反——应当 `return False`（分开了），四条轴都分不开才
+   `return True`。后果：几乎任何位置都判成"撞"，可见性图找不到任何通路，
+   `plan_route()` 静默回退成直线，于是**每段都是 `1 legs`**、直接穿过货架。
+2. **举起的货架没有参与避让**：原来只是把车体框放成 0.1745 m 的方框。货架实际是
+   0.14(前后) × 0.35(左右)、中心在 base_link 前方 0.074 m —— 方框前方少算 8.5 cm、
+   后方多算 6 cm。改成"车体框 + 一个跟着车走的货架框"（`seg_clear(..., extra=)`）。
+3. **已投放的货架不在障碍表里**：`_racks_for_route()` 只返回四个货架的**标称**位置，
+   投放完的货架已经搬到目的地却仍按原位算、目的地那边完全不设防 —— 这就是
+   "返回时撞到 B / D"。
+
+### 38.3 改法
+- `motion.py`：`_rect_hits()` 修正 SAT；`seg_clear()` 增加 `extra=(ox, oy, hx, hy)`
+  参数（跟着车走的世界系方框），并逐采样点同时检查车体与货架；`plan_route()` 增加
+  `extra`、`pad`；可见性图节点外扩量按"车体 ∪ 货架"的最大半径算。
+- `game_manager_node.py`：
+  - `_racks_for_route()` 改成"**站立货架（去掉正在举的那架）+ 已投放货架**（按
+    `_destination_points` 里已填的槽位）"；
+  - `_start_route()` 载货时传 `extra=((plate·cosθ, plate·sinθ, 0.075, 0.180),)`，
+    且 `pad=0.09`（空车 0.06）；
+  - `_follow_route()` 的 `tol` 0.035 → **0.020**（跟得更准，少给拐角留偏差）。
+
+### 38.4 效果（第 4 轮 bench）
+- 4/4、score 20；`direct drive: 3 legs, 3.13 m` 出现（B→2 号槽绕开 C）。
+- `clearance.csv` 1382 个采样：**最小间隙 +0.008 m（C）**、第二 +0.014 m（B）、
+  **负间隙 0 个**（上一轮同一位置是 0.000 m、再上一轮是 −0.001 m）。
+- 继续加余量（车体 0.10 / 载货 0.13）会让 D→3 号槽变成"无可行路径"，说明这个场地
+  的货架间距（0.36 m）对 0.35 m 的托板本来就只有一条缝；现行 0.06/0.09 是实测下
+  既能走通又不再相碰的折中。
