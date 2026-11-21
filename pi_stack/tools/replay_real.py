@@ -146,19 +146,36 @@ def rack_timeline(log):
     return up, slot_of
 
 
-def draw_racks(d, t, up, slot_of):
+def draw_racks(d, t, up, slot_of, held=None):
+    """Four legs plus a faint top plate, not a solid box.
+
+    A rack is a portal frame: the robot drives in between the front legs until the
+    plate is under it.  Drawing the bounding box made that legal docking look like
+    a collision in the replay, so only the legs are drawn solid.
+    """
     for name, (cx, cy) in RACKS.items():
         if name in up and t >= up[name]:
             where = slot_of.get(name)
             if where is None:
                 continue                      # on the plate, drawn separately
             cx, cy = where
-            col = (150, 190, 150)
+            col = (120, 165, 120)
         else:
             col = (206, 154, 40)
+        if held == name:
+            col = (232, 200, 140)             # being docked: the frame is around us
+        # top plate: light outline only
         d.rectangle([sx(cx - RDX / 2), sy(cy + RDY / 2),
                      sx(cx + RDX / 2), sy(cy - RDY / 2)],
-                    outline=col, width=3)
+                    outline=tuple(min(255, c + 45) for c in col), width=1)
+        # four legs, 20 mm square
+        for lx in (-1, 1):
+            for ly in (-1, 1):
+                px_ = cx + lx * (RDX / 2 - 0.01)
+                py_ = cy + ly * (RDY / 2 - 0.01)
+                d.rectangle([sx(px_ - 0.01), sy(py_ + 0.01),
+                             sx(px_ + 0.01), sy(py_ - 0.01)],
+                            fill=col, outline=col)
         d.text((sx(cx) - 5, sy(cy) - 9), name, font=font(15, True), fill=col)
 
 
@@ -270,7 +287,12 @@ def main():
         img = Image.new('RGB', (W, H), (255, 255, 255))
         d = ImageDraw.Draw(img)
         draw_field(d)
-        draw_racks(d, t, up_at, slot_of)
+        st_now = state_at(states, t)
+        held = None
+        if st_now in ('DOCK_RACK', 'LIFT_UP', 'DRIVE_TO_DEST', 'DOCK_SLOT', 'LIFT_DOWN'):
+            picked = [(v, kk) for kk, v in up_at.items() if v <= t]
+            held = max(picked)[1] if picked else None
+        draw_racks(d, t, up_at, slot_of, held=held)
 
         for j in range(1, len(trail)):
             seg = trail[j][2]
