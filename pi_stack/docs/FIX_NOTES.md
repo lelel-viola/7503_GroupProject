@@ -1517,3 +1517,25 @@ t,ext5v,core_a,core_v,load1,throttled
 2. 只能一块电池时：电池 → 独立 5 V/5 A buck（≥5 A 连续、带 1000 µF）→ Pi；不要再串板上那一级。
 3. 线：短、粗、带 emark 的 USB-C 线；接头不要走 T 型转接。
 4. 软件：`--low-power`，任务期间关看板。
+
+## 36. 掉线不是掉电：是 WiFi 链路断（2026-11-22 更正）
+
+§35 把"跑着跑着就连不上"判成欠压重启，**判错了**：用户确认每次断电都是他自己拔插的。
+真实现象是 **Pi 一直在跑，但网络没了**（`ping` 是 `Destination host unreachable`、`arp -a` 里
+Pi 的条目消失、网关还在）——这是 WiFi 链路掉，不是主机重启。
+
+两个诱因（都能解释"只在满载时掉"）：
+1. 链路跑在 **USB 网卡**上（`wlx107c612c3b3f`，`rtw88_8822bu`，`lsusb` 里 `0b05:184c`）。
+   满载时 5 V 轨确实掉到 4.72 V（§35 有数据），USB 口供电跟着掉 → 网卡复位/掉线；
+2. **WiFi 省电**：CPU 满载时省电模式会把射频挂起，表现就是 SSH 卡死。
+
+处置（`pi_stack/tools/`）：
+- `net_harden.sh`：关掉功率节省（`iw dev <if> set power_save off`）并写
+  `/etc/NetworkManager/conf.d/99-wifi-powersave-off.conf`（`wifi.powersave = 2`），
+  同时打印当前用的是板载还是 USB 网卡；
+- `net_watch.sh`：每 2 s 记一次 `operstate / IP / iw link / dmesg` 到
+  `~/dase7503/logs/net.log`，下次掉线能直接看到是"射频断开"还是"USB 复位"；
+- 长期方案：**用板载 WiFi 或网线**，别让 USB 网卡和相机抢同一路 USB 供电。
+
+`--low-power`（§35）仍然保留：它压的是 CPU 峰值，对"省电导致掉线"和"轨压跌落"都有帮助，
+只是不再是掉线的**根因**。
