@@ -196,62 +196,89 @@ def seg_clear(a, b, racks, hx, hy, step=0.01, grace=0.22, pad=0.06, skip=(),
 
 
 def plan_route(x0, y0, x1, y1, racks, hx, hy, field=(3.02, 2.00), skip=(),
-               extra=(), pad=0.06, on_fallback=None):
-    """Shortest rack-free polyline: visibility graph over the grown rack corners."""
+               extra=(), pad=0.06, on_fallback=None, res=0.05):
+    """Shortest collision-free polyline: A* on a 5 cm grid, then line-of-sight smoothing.
+
+    The earlier visibility graph over "rack corners grown by the footprint" kept
+    failing on this field: the 0.35 m plate leaves a 0.365 m gap next to C, so
+    every grown corner sat inside a forbidden strip and the graph came back
+    empty, which then fell back to a straight line through the rack.  A grid
+    search has no such blind spot - and a smoothing pass gives back the long
+    straight legs the simulator draws.
+    """
     bounds = (0.0, 0.0, field[0], field[1])
+    ex_x = max([hx] + [abs(o[0]) + o[2] for o in extra])
+    ex_y = max([hy] + [abs(o[1]) + o[3] for o in extra])
     if seg_clear((x0, y0), (x1, y1), racks, hx, hy, skip=skip, extra=extra,
                  pad=pad, bounds=bounds):
         return [(x0, y0), (x1, y1)]
-    ex_x = max([hx] + [abs(o[0]) + o[2] for o in extra])
-    ex_y = max([hy] + [abs(o[1]) + o[3] for o in extra])
-    mx, my = ex_x + 0.05, ex_y + 0.05
-    nodes = [(x0, y0), (x1, y1)]
-    for k, (cx, cy) in racks.items():
-        if k in skip:
-            continue
-        for sx in (1, -1):
-            for sy in (1, -1):
-                nodes.append((cx + sx * (0.07 + mx), cy + sy * (0.175 + my)))
-    wall = max(ex_x, ex_y) + pad + 0.02
-    nodes += [(wall, wall), (field[0] - wall, wall),
-              (wall, field[1] - wall), (field[0] - wall, field[1] - wall)]
-    cache = {}
 
-    def clear(a, b):
-        key = (round(a[0], 2), round(a[1], 2), round(b[0], 2), round(b[1], 2))
-        if key not in cache:
-            cache[key] = seg_clear(a, b, racks, hx, hy, skip=skip,
-                                   extra=extra, pad=pad, bounds=bounds)
-        return cache[key]
+    nx, ny = int(field[0] / res) + 1, int(field[1] / res) + 1
+    obstacles = [(cx, cy) for k, (cx, cy) in racks.items() if k not in skip]
+    mx, my = ex_x + pad, ex_y + pad
 
-    n = len(nodes)
-    dist = [float('inf')] * n
-    prev = [-1] * n
-    done = [False] * n
-    dist[0] = 0.0
-    for _ in range(n):
-        u = min((i for i in range(n) if not done[i]), key=lambda i: dist[i], default=-1)
-        if u < 0 or dist[u] == float('inf') or u == 1:
+    def free(ix, iy):
+        x, y = ix * res, iy * res
+        if x < mx or y < my or x > field[0] - mx or y > field[1] - my:
+            return False
+        for cx, cy in obstacles:
+            if abs(x - cx) < 0.07 + mx and abs(y - cy) < 0.175 + my:
+                return False
+        return True
+
+    def cell(x, y):
+        return (min(nx - 1, max(0, int(round(x / res)))),
+                min(ny - 1, max(0, int(round(y / res)))))
+
+    start, goal = cell(x0, y0), cell(x1, y1)
+    if not free(*goal):
+        # the goal itself sits inside a grown obstacle (a dock pose next to its
+        # own rack): allow the goal, the approach is handled by the docking code
+        pass
+    import heapq
+    openq = [(0.0, start)]
+    came, cost = {}, {start: 0.0}
+    seen = set()
+    while openq:
+        _, cur = heapq.heappop(openq)
+        if cur == goal:
             break
-        done[u] = True
-        for v in range(n):
-            if done[v] or v == u:
-                continue
-            w = math.hypot(nodes[u][0] - nodes[v][0], nodes[u][1] - nodes[v][1])
-            if dist[u] + w >= dist[v]:
-                continue
-            if clear(nodes[u], nodes[v]):
-                dist[v] = dist[u] + w
-                prev[v] = u
-    if dist[1] == float('inf'):
-        # No rack-free polyline exists (very tight field): creep straight and let
-        # the caller see a single leg rather than looping forever.  Say it out
-        # loud - a silent fallback once hid a broken SAT test for a whole run.
+        if cur in seen:
+            continue
+        seen.add(cur)
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                if dx == 0 and dy == 0:
+                    continue
+                nxt = (cur[0] + dx, cur[1] + dy)
+                if not (0 <= nxt[0] < nx and 0 <= nxt[1] < ny):
+                    continue
+                if nxt != goal and not free(*nxt):
+                    continue
+                step = math.hypot(dx, dy)
+                nc = cost[cur] + step
+                if nc < cost.get(nxt, 1e9):
+                    cost[nxt] = nc
+                    came[nxt] = cur
+                    h = math.hypot(nxt[0] - goal[0], nxt[1] - goal[1])
+                    heapq.heappush(openq, (nc + h, nxt))
+    if goal not in came and goal != start:
         if on_fallback is not None:
             on_fallback(x0, y0, x1, y1)
         return [(x0, y0), (x1, y1)]
-    path, i = [], 1
-    while i != -1:
-        path.append(nodes[i])
-        i = prev[i]
-    return path[::-1]
+    cells = [goal]
+    while cells[-1] != start:
+        cells.append(came[cells[-1]])
+    pts = [(x0, y0)] + [(c[0] * res, c[1] * res) for c in reversed(cells)][1:] 
+    pts[-1] = (x1, y1)
+    # drop the grid staircase: keep the furthest point still in line of sight
+    out, i = [pts[0]], 0
+    while i < len(pts) - 1:
+        j = len(pts) - 1
+        while j > i + 1 and not seg_clear(pts[i], pts[j], racks, hx, hy, skip=skip,
+                                          extra=extra, pad=pad, bounds=bounds,
+                                          grace=0.0):
+            j -= 1
+        out.append(pts[j])
+        i = j
+    return out
