@@ -43,6 +43,8 @@ def generate_launch_description():
         DeclareLaunchArgument('width', default_value='640'),
         DeclareLaunchArgument('height', default_value='480'),
         DeclareLaunchArgument('decode_rate', default_value='3.0'),
+        DeclareLaunchArgument('max_width', default_value='320',
+                              description='decode on a downscaled copy this wide'),
 
         # Camera mounting on base_link: metres and radians.
         # The QR plate on each rack sits 232.5 mm above the field floor and the
@@ -145,6 +147,7 @@ def generate_launch_description():
                 'height': height,
                 'decode_rate': decode_rate,
                 'qr_side': LaunchConfiguration('qr_side'),
+                'max_width': LaunchConfiguration('max_width'),
                 # camera_pitch is negative for "tilted up"; the QR node wants +up
                 'pitch_up': PythonExpression(['-1.0 * ', camera_pitch]),
             }.items(),

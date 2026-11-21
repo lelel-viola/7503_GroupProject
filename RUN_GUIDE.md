@@ -301,6 +301,24 @@ bash pi_stack/tools/scan_map.sh          # 约 2 分钟，不用人管
 - 默认的 `field.pgm` 现在是扫描图，旧的图纸图留在 `field_drawing.pgm`，可随时切回。
 - 细节与坑见 `pi_stack/docs/FIX_NOTES.md` §31。
 
+## 7.10 供电检查（上机前 30 秒）
+
+Pi 5 满载约 20–25 W，板子上的 5 V 级撑不住就会整机重启（`FIX_NOTES.md` §35 有实测波形）。
+上机前先确认：
+
+```bash
+vcgencmd get_throttled          # 期望 0x0；0x50000 = 开机以来欠压+降频过
+vcgencmd pmic_read_adc | grep EXT5V   # 空载期望 >= 5.00；实测只有 4.92 说明这一级偏低
+```
+
+跑任务时用低功耗档（相机 320x240，解码降到 2 Hz），并且**不要同时开看板**：
+
+```bash
+start_match.sh --bench --low-power --supervisor
+```
+
+需要看过程时单独跑 `pi_stack/tools/view_run.sh 8095`，看完就关。
+
 ## 8. 测试（不需要 ROS）
 
 ```bash

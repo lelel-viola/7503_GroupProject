@@ -1473,3 +1473,47 @@ launch 它们，不能事后 kill。** `start_match.sh` 里 `TRIM_NAV2` 开关�
 `pi_kill_all.sh` 会漏掉 `ros2 launch` 的孤儿进程，下一轮就报 `Nav2 is already running`。
 
 细节与待量项见 `pi_stack/docs/bringup_record_2026-11-20.md`。
+
+## 35. 供电预算：整机满载把 5 V 拉到 4.72 V，Pi 直接重启（2026-11-22）
+
+### 症状
+跑全链（相机 + 雷达 + Nav2 + 真轮子 + 真舵机 + 看板）时，Pi 会在 1–2 分钟后**整机掉电重启**，
+不是任务逻辑崩：`ping` 返回 `Destination host unreachable`、`arp -a` 里 Pi 的条目消失、网关还在。
+
+### 实测（`pi_stack/tools/pwr_probe.py`、`power_watch.py`）
+| 场景 | EXT5V min | median |
+| --- | --- | --- |
+| 空载 | 4.918 | 4.933–4.954 |
+| 四轮 `V 0.12 0 0` 6 s | 4.918 | 4.957 |
+| 四轮 + 舵机 `S 90/50` 交替 12 s | 4.903 | 4.951 |
+
+→ 电机与舵机本身压不垮（全程没有一次低于 4.80 V）。真正压垮的是 **CPU 满载**：
+
+```
+t,ext5v,core_a,core_v,load1,throttled
+121.6,4.722,3.367,0.892,8.98,0x50000
+121.8,4.786,3.063,0.893,8.98,0x50000
+122.1,4.777,4.063,0.892,8.90,0x50000     <- 之后 Pi 重启
+```
+
+核心 3.1–4.1 A（5 V 侧 ≈ 20–25 W）、load average 8.9，5 V 轨掉到 **4.72 V**，
+越过 PMIC 的欠压阈值（≈4.63 V）就重启。`vcgencmd get_throttled` 长期为
+`0x50000`（bit16 欠压 + bit18 降频，开机以来粘滞），空载 4.92–4.95 V 已经比标称低 50–80 mV。
+`usb_max_current_enable` 本来就是 1，所以**不是 3 A 限流**。
+
+### 结论
+这是**硬件供电预算**问题，软件只能减小峰值、无法根治：
+- 官方 5.1 V/5 A 电源直接喂 Pi 时一次都没掉过；
+- 电池走板上 5 V 级时，只要 CPU 满载就掉。
+
+### 已做的软件侧缓解
+- `start_match.sh --low-power`：`width:=320 height:=240 decode_rate:=2.0 max_width:=320`，
+  把相机与解码的 CPU 砍一半以上（`robot_bringup.launch.py` 补了 `max_width` 透传）。
+- 跑任务时**不要再开** `live_view.py`（看板本身 +2 个图像订阅），需要看就单独跑。
+- `pi_stack/tools/power_watch.py`：5 Hz 记录 `~/dase7503/logs/power.csv`，掉电后能回看最后的电压/电流。
+
+### 现场该怎么接（按优先级）
+1. **Pi 单独用官方 5.1 V/5 A 电源或独立 5 V/5 A buck**，电机与舵机走电池——这一条最稳。
+2. 只能一块电池时：电池 → 独立 5 V/5 A buck（≥5 A 连续、带 1000 µF）→ Pi；不要再串板上那一级。
+3. 线：短、粗、带 emark 的 USB-C 线；接头不要走 T 型转接。
+4. 软件：`--low-power`，任务期间关看板。

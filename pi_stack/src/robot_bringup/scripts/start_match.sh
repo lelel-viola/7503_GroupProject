@@ -48,6 +48,7 @@ RVIS=0
 MAP=""
 SERIAL_PORT=""
 BENCH=0
+LOWPOWER=0
 TRIM_NAV2=${TRIM_NAV2:-0}
 # Start pose the field map is built around (must match game_params.yaml).
 START_X="2.72"
@@ -69,6 +70,7 @@ while [ $# -gt 0 ]; do
             BENCH=1
             [ -n "$SERIAL_PORT" ] || SERIAL_PORT=/dev/esp32
             ;;
+        --low-power) LOWPOWER=1 ;;
         --serial-port)
             SERIAL_PORT="${2:?--serial-port needs a device}"
             shift
@@ -209,6 +211,12 @@ if [ "$SENSORS" -eq 1 ]; then
         fi
     else
         BRINGUP_ARGS=()
+        if [ "$LOWPOWER" -eq 1 ]; then
+            # The Pi 5 dropped to 4.72 V and rebooted with camera 640x480 + full
+            # Nav2 + the live view running.  Smaller frames and a smaller decode
+            # image keep the SoC off the power ceiling (see docs/FIX_NOTES §35).
+            BRINGUP_ARGS+=(width:=320 height:=240 decode_rate:=2.0 max_width:=320)
+        fi
         if [ "$ODOM_TF" -eq 1 ]; then
             BRINGUP_ARGS+=(publish_odom_tf:=true)
         fi
