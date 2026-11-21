@@ -161,7 +161,7 @@ def _rect_hits(x, y, yaw, cx, cy, ax, ay, hx, hy, pad=0.0):
 
 
 def seg_clear(a, b, racks, hx, hy, step=0.01, grace=0.22, pad=0.06, skip=(),
-              extra=()):
+              extra=(), bounds=None):
     """True if the leg keeps every box clear of the racks (first `grace` m exempt).
 
     `pad` is the tracking margin: the follower only guarantees `tol` = 0.035 m
@@ -181,6 +181,11 @@ def seg_clear(a, b, racks, hx, hy, step=0.01, grace=0.22, pad=0.06, skip=(),
         x = a[0] + (b[0] - a[0]) * i / n
         y = a[1] + (b[1] - a[1]) * i / n
         for bx, by, bxh, byh in ((0.0, 0.0, hx, hy),) + tuple(extra):
+            if bounds is not None:
+                r = max(bxh, byh) + pad
+                if (x + bx < bounds[0] + r or x + bx > bounds[2] - r or
+                        y + by < bounds[1] + r or y + by > bounds[3] - r):
+                    return False
             for k, (cx, cy) in racks.items():
                 if k in skip:
                     continue
@@ -191,9 +196,11 @@ def seg_clear(a, b, racks, hx, hy, step=0.01, grace=0.22, pad=0.06, skip=(),
 
 
 def plan_route(x0, y0, x1, y1, racks, hx, hy, field=(3.02, 2.00), skip=(),
-               extra=(), pad=0.06):
+               extra=(), pad=0.06, on_fallback=None):
     """Shortest rack-free polyline: visibility graph over the grown rack corners."""
-    if seg_clear((x0, y0), (x1, y1), racks, hx, hy, skip=skip, extra=extra, pad=pad):
+    bounds = (0.0, 0.0, field[0], field[1])
+    if seg_clear((x0, y0), (x1, y1), racks, hx, hy, skip=skip, extra=extra,
+                 pad=pad, bounds=bounds):
         return [(x0, y0), (x1, y1)]
     ex_x = max([hx] + [abs(o[0]) + o[2] for o in extra])
     ex_y = max([hy] + [abs(o[1]) + o[3] for o in extra])
@@ -205,15 +212,16 @@ def plan_route(x0, y0, x1, y1, racks, hx, hy, field=(3.02, 2.00), skip=(),
         for sx in (1, -1):
             for sy in (1, -1):
                 nodes.append((cx + sx * (0.07 + mx), cy + sy * (0.175 + my)))
-    nodes += [(0.15, 0.15), (field[0] - 0.15, 0.15),
-              (0.15, field[1] - 0.15), (field[0] - 0.15, field[1] - 0.15)]
+    wall = max(ex_x, ex_y) + pad + 0.02
+    nodes += [(wall, wall), (field[0] - wall, wall),
+              (wall, field[1] - wall), (field[0] - wall, field[1] - wall)]
     cache = {}
 
     def clear(a, b):
         key = (round(a[0], 2), round(a[1], 2), round(b[0], 2), round(b[1], 2))
         if key not in cache:
             cache[key] = seg_clear(a, b, racks, hx, hy, skip=skip,
-                                   extra=extra, pad=pad)
+                                   extra=extra, pad=pad, bounds=bounds)
         return cache[key]
 
     n = len(nodes)
@@ -237,7 +245,10 @@ def plan_route(x0, y0, x1, y1, racks, hx, hy, field=(3.02, 2.00), skip=(),
                 prev[v] = u
     if dist[1] == float('inf'):
         # No rack-free polyline exists (very tight field): creep straight and let
-        # the caller see a single leg rather than looping forever.
+        # the caller see a single leg rather than looping forever.  Say it out
+        # loud - a silent fallback once hid a broken SAT test for a whole run.
+        if on_fallback is not None:
+            on_fallback(x0, y0, x1, y1)
         return [(x0, y0), (x1, y1)]
     path, i = [], 1
     while i != -1:

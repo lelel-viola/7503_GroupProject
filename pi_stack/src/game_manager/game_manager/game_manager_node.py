@@ -711,8 +711,12 @@ class GameManager(Node):
         racks = self._racks_for_route()
         # Carrying a rack needs a bigger tracking margin than the bare chassis:
         # the 350 mm plate turns a 1 mm planning graze into a real hit.
-        route = plan_route(pose.x, pose.y, x, y, racks, hx, hy, extra=extra,
-                           pad=0.09 if carrying else 0.06)
+        route = plan_route(
+            pose.x, pose.y, x, y, racks, hx, hy, extra=extra,
+            pad=0.09 if carrying else 0.06,
+            on_fallback=lambda a, b, c, d: self.get_logger().warn(
+                'no collision-free route to (%.2f, %.2f); driving a straight line'
+                % (c, d)))
         self._route = route
         self._route_i = 1
         self._route_goal = (x, y, yaw)

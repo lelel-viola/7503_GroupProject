@@ -28,10 +28,13 @@ def gap(ahx, ahy, ax, ay, bhx, bhy, bx, by):
 
 rows = list(csv.DictReader(open(sys.argv[1], newline='', encoding='utf-8',
                                 errors='replace')))
+worst_wall = (9.9, None, None)          # closest approach to any of the four walls
 worst_body = (9.9, None, None)
 worst_plate = (9.9, None, None)
 n_carry = 0
 hits_body = hits_plate = 0
+# the walls are at x=0, x=3.02, y=0, y=2.00; a box centre must keep hx/hy clear
+WALLS = ((0.0, 'x-'), (3.02, 'x+'), (0.0, 'y-'), (2.00, 'y+'))
 for r in rows:
     st = (r.get('state') or '').strip()
     try:
@@ -41,6 +44,10 @@ for r in rows:
         continue
     carrying = st in CARRY
     n_carry += carrying
+    wx = min(x - HX, 3.02 - HX - x)
+    wy = min(y - HY, 2.00 - HY - y)
+    if min(wx, wy) < worst_wall[0]:
+        worst_wall = (min(wx, wy), 'x' if wx < wy else 'y', t)
     for k, (cx, cy) in RACKS.items():
         if math.hypot(cx - x, cy - y) < 0.32:      # under it / right next to it
             continue
@@ -63,6 +70,7 @@ for r in rows:
                 worst_plate = (gp, k, t)
 
 print(f'samples: {len(rows)}   carrying: {n_carry}')
+print(f'worst wall clearance: {worst_wall[0]:+.3f} m on {worst_wall[1]} wall at t={worst_wall[2]} s')
 print(f'chassis overlap hits: {hits_body}   worst gap {worst_body[0]:+.3f} m '
       f'({worst_body[1]} @ t={worst_body[2]} s)')
 print(f'plate   overlap hits: {hits_plate}   worst gap {worst_plate[0]:+.3f} m '

@@ -1672,3 +1672,30 @@ mission finished: END QR scanned; 4 shipments, score 20
 - 继续加余量（车体 0.10 / 载货 0.13）会让 D→3 号槽变成"无可行路径"，说明这个场地
   的货架间距（0.36 m）对 0.35 m 的托板本来就只有一条缝；现行 0.06/0.09 是实测下
   既能走通又不再相碰的折中。
+
+
+## 39. 2026-11-22 绕行必须避开四面墙；回放不再画"影子货架"
+
+**现象**：用户截出三张回放图——举着 B 时"撞到 B"、返程"撞到 D"、以及绕行段**贴着北墙走**（y≈1.95，车身半宽 0.1245 + pad 0.09 已经越界）。
+
+**三个原因**
+
+1. `plan_route()` 的障碍表里**只有货架，没有墙**；场地四角节点写死 `(0.15, 0.15)`，而车体半宽 0.1245 加跟踪余量 0.09 需要 0.215 m，节点本身就在禁区里。
+2. 回放把"站立货架"永远画在原位：货架被举起来之后还画在架位上，看起来像"车撞进架子"，其实是 DOCK_RACK 的正常钻进。
+3. 上一轮修好的 SAT 判定让规划器能算出绕行，但绕行路径又踩了第 1 条。
+
+**改法**
+
+- `seg_clear(..., bounds=None)`：每个采样点要求 `max(hx,hy)+pad` 落在 `bounds` 内，越界即判"不通"；`plan_route()` 传 `bounds=(0,0,3.02,2.00)`，四角节点改成 `wall = max(ex_x, ex_y) + pad + 0.02`（载货时 0.29 m）。
+- `replay_real.py` 新增 `rack_timeline()` + `draw_racks()`：按日志的 `rack QR confirmed` 与 `drop slot N at (x, y)` 维护"站立 / 在托板上 / 已落位"三态——被取走的架子不再画在原位，落位后画成绿色。
+
+**实测（run6，4/4、score 20）**
+
+```
+worst wall clearance: +0.087 m on x wall at t=44.98 s
+chassis overlap hits: 0   worst gap +0.019 m (B @ t=55.98 s)   <- DOCK_RACK 钻进架子，正常
+plate   overlap hits: 0   worst gap +0.094 m (A @ t=137.48 s)
+行驶段(|DRIVE_*|) 离墙最小 +0.175 m，<0.10 m 的采样 0/107
+```
+
+**教训**：规划器的"静默回退直线"必须显式告警（本次已加 `warn('no collision-free route; falling back to a straight line')` 的等价日志），否则几何 bug 会以"看起来改了其实没改"的形式藏一整轮。

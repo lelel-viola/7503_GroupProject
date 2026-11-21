@@ -119,6 +119,49 @@ def font(size, bold=False):
     return ImageFont.load_default()
 
 
+def rack_timeline(log):
+    """When each rack leaves its stand and where it is put down.
+
+    The static field drawing shows all four racks for ever, which makes a picked
+    rack look like the robot is standing inside it.  Reading the log lets the
+    replay hide a rack once it is on the plate and show it at its slot after.
+    """
+    up, slot_of = {}, {}
+    picked, slot, order = [], {}, []
+    for line in open(log, encoding='utf-8', errors='replace'):
+        m = re.search(r'\[([0-9.]+)\].*?: (.*)', line)
+        if not m:
+            continue
+        t, msg = float(m.group(1)), m.group(2)
+        q = re.search(r'rack QR confirmed: RACK([A-D])', msg)
+        if q:
+            up[q.group(1)] = t
+            order.append(q.group(1))
+        d = re.search(r'drop slot (\d) at \(([0-9.]+), ([0-9.]+)\)', msg)
+        if d:
+            slot[int(d.group(1)) - 1] = (float(d.group(2)), float(d.group(3)))
+    for i, letter in enumerate(order):
+        if i in slot:
+            slot_of[letter] = slot[i]
+    return up, slot_of
+
+
+def draw_racks(d, t, up, slot_of):
+    for name, (cx, cy) in RACKS.items():
+        if name in up and t >= up[name]:
+            where = slot_of.get(name)
+            if where is None:
+                continue                      # on the plate, drawn separately
+            cx, cy = where
+            col = (150, 190, 150)
+        else:
+            col = (206, 154, 40)
+        d.rectangle([sx(cx - RDX / 2), sy(cy + RDY / 2),
+                     sx(cx + RDX / 2), sy(cy - RDY / 2)],
+                    outline=col, width=3)
+        d.text((sx(cx) - 5, sy(cy) - 9), name, font=font(15, True), fill=col)
+
+
 def draw_field(d):
     d.rectangle([0, 0, W, H], fill=(250, 250, 248))
     # playing area
@@ -129,11 +172,6 @@ def draw_field(d):
     # start zone (x 2.42..3.02, y 0.6..1.4)
     d.rectangle([sx(2.42), sy(1.40), sx(3.02), sy(0.60)], outline=(120, 150, 200), width=3)
     d.text((sx(2.50), sy(1.36)), 'START', font=font(16), fill=(80, 110, 170))
-    # racks + slots
-    for name, (cx, cy) in RACKS.items():
-        d.rectangle([sx(cx - RDX / 2), sy(cy + RDY / 2), sx(cx + RDX / 2), sy(cy - RDY / 2)],
-                    outline=(206, 154, 40), width=3)
-        d.text((sx(cx) - 5, sy(cy) - 9), name, font=font(15, True), fill=(150, 105, 20))
     for i, (cx, cy) in enumerate(SLOTS, 1):
         r = 7
         d.line([sx(cx) - r, sy(cy) - r, sx(cx) + r, sy(cy) + r], fill=(150, 150, 150), width=2)
@@ -201,6 +239,7 @@ def main():
     if not pose:
         raise SystemExit('no pose samples')
     events, states = load_log(args.log)
+    up_at, slot_of = rack_timeline(args.log)
     mon = load_monitor(args.monitor)
     # bench_monitor starts before the mission, so its t=0 is not the first pose:
     # shift it onto the pose clock by matching its first position.
@@ -231,6 +270,7 @@ def main():
         img = Image.new('RGB', (W, H), (255, 255, 255))
         d = ImageDraw.Draw(img)
         draw_field(d)
+        draw_racks(d, t, up_at, slot_of)
 
         for j in range(1, len(trail)):
             seg = trail[j][2]
