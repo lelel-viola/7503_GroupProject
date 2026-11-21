@@ -26,7 +26,7 @@ DISABLED = -1000
 class LiftBridge(Node):
     def __init__(self):
         super().__init__('lift_bridge')
-        self.declare_parameter('s1_up', -70)
+        self.declare_parameter('s1_up', -88)
         self.declare_parameter('s1_down', 95)
         self.declare_parameter('s2_up', DISABLED)
         self.declare_parameter('s2_down', DISABLED)

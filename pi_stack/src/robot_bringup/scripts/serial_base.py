@@ -111,7 +111,7 @@ class SerialBase(Node):
         self.declare_parameter('base_frame', 'base_footprint')
         self.declare_parameter('rate', 20.0)
         self.declare_parameter('cmd_timeout', 0.30)
-        self.declare_parameter('s1_up', -70)
+        self.declare_parameter('s1_up', -88)
         self.declare_parameter('s1_down', 95)
         self.declare_parameter('repeat', 3)
 
