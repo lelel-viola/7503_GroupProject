@@ -45,7 +45,7 @@ from rclpy.node import Node
 from rclpy.time import Time
 from std_msgs.msg import Bool, Int32, String
 
-from .motion import (Pose2D, line_cmd, plate_in_map, plan_route,
+from .motion import (CARRY_PAD, Pose2D, line_cmd, plate_in_map, plan_route,
                      rack_centre_from_plate, servo_cmd, strafe_cmd,
                      strafe_line_cmd, strafe_servo, wrap)
 
@@ -736,7 +736,7 @@ class GameManager(Node):
         def plan(fx, fy, tx, ty):
             pts = plan_route(fx + ox, fy + oy, tx + ox, ty + oy,
                              self._racks_for_route(), hx, hy, extra=extra,
-                             pad=0.02 if carrying else 0.06,
+                             pad=CARRY_PAD if carrying else 0.06,
                              on_fallback=lambda *a: self.get_logger().warn(
                                  'no collision-free route to (%.2f, %.2f); '
                                  'driving a straight line' % (tx, ty)))

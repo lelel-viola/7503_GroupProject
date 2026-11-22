@@ -55,6 +55,19 @@ FOOT_X, FOOT_Y = 0.1244, 0.1045
 PATH_INFLATE = 0.11            # 圆近似，只用来外扩候选绕行点
 ROUTE_LOG = []                     # every planned leg (tools/dump_sim_route.py)
 PATH_HX, PATH_HY = 0.1244, 0.1045   # 车体半宽半长（含每边 1 cm 安全边）
+# Tracking margin added to every rack box when planning: the follower only keeps the
+# polyline to ~0.035 m, so pure geometry grazed rack C once.  0.02 was the number that
+# sent the bench to 4/4; 0.05 is what "the plate visibly does not brush the frame" needs.
+PATH_PAD = 0.05
+# An empty leg drives right up to a rack portal, so the node plans it with a wider pad
+# (game_manager_node.plan: 0.06 when not carrying); mirror that here or the recorded
+# script is planned looser than the plan the robot makes for itself.
+PATH_PAD_EMPTY = 0.06
+# The plate is 1 cm wider and 1 cm longer than the rack it carries (measured 0.15 x 0.36
+# against the rack's 0.14 x 0.35), so a graph corner grown by exactly PATH_PAD leaves
+# 5 mm less than the pad.  Growing the corner by pad + this keeps the *plate* exactly
+# PATH_PAD away from a rack -- which is the number anyone measures on the bench.
+NODE_MARGIN = 0.005
 # The two plates the organisers put out themselves.  Both are ESTIMATES: the
 # start post stands just outside the start zone, the END plate somewhere on the
 # destination side.  Measure both (centre x/y and plate height) with
@@ -443,6 +456,18 @@ class World:
 
     def _blocked(self, x, y, inflate=None, skip=(), pad=0.0):
         hx, hy, (ox, oy) = self._carried_frame()
+        # The walls are obstacles too, and motion.plan_route has always checked them.
+        # This planner did not: with PATH_PAD 0.02 no path ever needed the wall margin,
+        # but at 0.05 the only rack-free way past B ran at y = 1.94 and the load swept
+        # 1 mm through the y = 2.00 wall -- a route the real node would have refused.
+        if (x + ox - hx < pad or x + ox + hx > FIELD[0] - pad or
+                y + oy - hy < pad or y + oy + hy > FIELD[1] - pad):
+            return True
+        # The rack on the plate rides with the robot, so it is never an obstacle for its
+        # own escape route; game_manager_node._racks_for_route() drops it for the same
+        # reason.  Keeping it here made the pickup pose sit inside its own no-go band and
+        # the only accepted edge out of the rack was decided by a few millimetres of pad.
+        skip = tuple(skip) + tuple([self.attached] if (self.attached and self.lifted) else [])
         for k, r in self.racks.items():
             if k in skip:
                 continue
@@ -450,12 +475,14 @@ class World:
                 return True
         return False
 
-    def _seg_clear(self, a, b, step=0.01, grace=0.22, skip=(), pad=0.02):
+    def _seg_clear(self, a, b, step=0.01, grace=0.22, skip=(), pad=None):
         """True if a straight leg keeps the chassis clear of every rack.
 
         The first `grace` metres are not checked: that is where the robot backs out of a
         rack it just lifted (it is *supposed* to be inside the footprint there).
         """
+        if pad is None:
+            pad = PATH_PAD
         L = math.dist(a, b)
         n = max(2, int(L / step) + 1)
         for i in range(n + 1):
@@ -471,15 +498,21 @@ class World:
     def plan_route(self, x0, y0, x1, y1):
         """Shortest rack-free polyline: Dijkstra over the visibility graph of the racks.
 
-        Nodes are the four corners of every rack "grown" by the chassis half-extent plus
-        the path pad (with a carried rack that box is 0.35 m long, so the graph grows by
-        itself), plus the field corners.  With the base held at yaw 0/pi the grown shape
-        really is an axis-aligned rectangle, so these corners are the exact vertices and
-        the shortest path is a corner-to-corner polyline.
+        Nodes are the four corners of every rack "grown" by the box that actually moves --
+        the load when a rack is on the plate, the chassis otherwise -- plus the pad plus
+        NODE_MARGIN, plus the field corners.  With the base held at yaw 0/pi the grown
+        shape really is an axis-aligned rectangle, so these corners are the exact vertices
+        and the shortest path is a corner-to-corner polyline.  This is the same growth as
+        motion.plan_route; growing by the chassis while carrying 0.35 m of rack put the
+        corner nodes 4 cm inside the load's own no-go zone, and a fixed 5 cm growth pinned
+        the plate at 4.5 cm no matter what the pad said.
         """
-        if self._seg_clear((x0, y0), (x1, y1)):
+        carrying = bool(self.attached and self.lifted)
+        pad = PATH_PAD if carrying else PATH_PAD_EMPTY
+        if self._seg_clear((x0, y0), (x1, y1), pad=pad):
             return [(x0, y0), (x1, y1)]
-        mx, my = PATH_HX + 0.05, PATH_HY + 0.05
+        bhx, bhy, _ = self._carried_frame()
+        mx, my = bhx + pad + NODE_MARGIN, bhy + pad + NODE_MARGIN
         nodes = [(x0, y0), (x1, y1)]
         for r in self.racks.values():
             for sx in (1, -1):
@@ -494,7 +527,7 @@ class World:
         def clear(a, b):
             key = (round(a[0], 3), round(a[1], 3), round(b[0], 3), round(b[1], 3))
             if key not in cache:
-                cache[key] = self._seg_clear(a, b)
+                cache[key] = self._seg_clear(a, b, pad=pad)
             return cache[key]
 
         n = len(nodes)

@@ -197,18 +197,31 @@ def seg_clear(a, b, racks, hx, hy, step=0.01, grace=0.22, pad=0.06, skip=(),
 
 RACK_HX, RACK_HY = 0.07, 0.175
 
+# Tracking margin for the legs that carry a rack.  0.02 was the number that first sent the
+# bench to 4/4, but the plate then passed rack C at 0.044 m (audit_plate_gap.py), which
+# reads as "brushing" on video.  0.05 was asked for; the field itself caps this at 0.06 --
+# the B -> slot2 leg has to pass between C's and D's no-go bands, and above 0.06 they meet.
+CARRY_PAD = 0.05
+# The plate is 1 cm wider and 1 cm longer than the rack it carries, so a corner grown by
+# exactly the pad leaves 5 mm less than the pad once the plate is what gets measured.
+NODE_MARGIN = 0.005
+
 
 def plan_route(x0, y0, x1, y1, racks, hx, hy, field=(3.02, 2.00), skip=(),
-               extra=(), pad=0.02, on_fallback=None, res=0.05):
+               extra=(), pad=CARRY_PAD, on_fallback=None, res=0.05):
     """Shortest collision-free polyline: Dijkstra over the visibility graph.
 
     This is deliberately the *same* algorithm the simulator uses
     (`sim_harness.World.plan_route`): the run is judged on the polyline the robot
     actually drives, so bench and simulation have to produce the same shape.
-    Rectangle obstacles, corners grown by the mover's half extents plus 5 cm, the
-    four field corners, and a straight-line edge test with a 0.22 m grace at the
-    start -- that grace is the robot backing out of the rack it just lifted, where
-    it is supposed to be inside the footprint.
+    Rectangle obstacles, corners grown by the mover's half extents plus the pad plus
+    NODE_MARGIN, the four field corners, and a straight-line edge test with a 0.22 m
+    grace at the start -- that grace is the robot backing out of the rack it just
+    lifted, where it is supposed to be inside the footprint.
+
+    The corner growth has to follow `pad`: it is the corners the route threads, so the
+    distance the plate really keeps is set by the growth, not by the edge test.  A fixed
+    5 cm growth kept the plate at 4.5 cm even after `pad` was raised to 0.05.
 
     `racks` maps name -> (x, y); every rack is an axis-aligned 0.14 x 0.35 box.
     `extra` is a list of (x, y, hx, hy) boxes for anything else that must be
@@ -246,7 +259,7 @@ def plan_route(x0, y0, x1, y1, racks, hx, hy, field=(3.02, 2.00), skip=(),
     if clear((x0, y0), (x1, y1)):
         return [(x0, y0), (x1, y1)]
 
-    mx, my = hx + 0.05, hy + 0.05
+    mx, my = hx + pad + NODE_MARGIN, hy + pad + NODE_MARGIN
     nodes = [(x0, y0), (x1, y1)]
     for cx, cy, ox, oy in objs:
         for sx in (1, -1):
