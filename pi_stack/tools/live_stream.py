@@ -250,7 +250,7 @@ def _sorted_draw(d):
 def mx(y):
     """field y -> pixel x. The map is drawn the way the operator stands: the destination
     is at the top, the start mat at the bottom, so field x runs down the page."""
-    return MAP_PAD + y * MAP_S
+    return MAP_PAD + (H.FIELD[1] - y) * MAP_S
 
 
 def my(x):
@@ -821,6 +821,12 @@ def sim_teleop(fps):
         dt = max(1e-3, min(0.2, now - last))
         last = now
         cmd = TELE['cmd'] if (now - TELE['t']) < TELE['deadman'] else (0.0, 0.0, 0.0)
+        # The map is drawn the way the (mirrored) handout is laid out, so a
+        # sideways step and a turn both read back to front on it.  Mirror the
+        # keyboard input here so the cartoon moves the way the real chassis
+        # does in the room; only this demo loop is affected, the mission path
+        # (fake_base + game_manager) keeps plain ROS signs.
+        cmd = (cmd[0], -cmd[1], -cmd[2])
         a = dt / (0.2 + dt)                       # same lag the harness uses
         for i in range(3):
             v[i] += a * (cmd[i] - v[i])
