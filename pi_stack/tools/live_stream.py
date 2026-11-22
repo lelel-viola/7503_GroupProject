@@ -833,6 +833,12 @@ PAGE = """<!doctype html><meta charset=utf-8><title>DASE7503 live</title>
     </select>
    </div>
    <div class=lbl style="margin-top:6px">T 开关 · W/S 前后 · A/D 横移 · Q/E 转 · R/F 升/降 · 空格急停</div>
+   <div class=hwrow style="margin-top:6px">
+    <button id=invy onclick="teleFlip('y')"
+            style="background:#2b333f;border:1px solid #3a4553;color:#dfe3ea;padding:5px 9px;border-radius:6px;font:600 12px segoe ui;cursor:pointer">横移 正</button>
+    <button id=invw onclick="teleFlip('w')"
+            style="background:#2b333f;border:1px solid #3a4553;color:#dfe3ea;padding:5px 9px;border-radius:6px;font:600 12px segoe ui;cursor:pointer">转向 正</button>
+   </div>
    <div class=big id=telecmd style="font-size:12px;margin-top:4px">v 0.00 / 0.00 · ω 0.00</div>
   </div>
   <div class=card><h2>wheels · /cmd_vel → mecanum</h2>
@@ -971,7 +977,23 @@ async function act(body){await fetch('/control',{method:'POST',body:JSON.stringi
 // ---------- teleop: this laptop's keyboard drives the robot through the page
 const teleKey={};
 let teleOn=false, teleSpeed=0.10, teleAt=0;
+let teleInvY=localStorage.getItem('teleInvY')==='1';
+let teleInvW=localStorage.getItem('teleInvW')==='1';
 const teleBox=document.getElementById('telecmd');
+function teleInvPaint(){
+ const by=document.getElementById('invy'), bw=document.getElementById('invw');
+ by.textContent='横移 '+(teleInvY?'反':'正');
+ bw.textContent='转向 '+(teleInvW?'反':'正');
+ by.style.background=teleInvY?'#4a3a12':'#2b333f';
+ bw.style.background=teleInvW?'#4a3a12':'#2b333f';
+}
+function teleFlip(k){
+ if(k==='y'){teleInvY=!teleInvY;localStorage.setItem('teleInvY',teleInvY?'1':'0');}
+ else {teleInvW=!teleInvW;localStorage.setItem('teleInvW',teleInvW?'1':'0');}
+ teleInvPaint();
+ if(teleOn)teleSend(teleVec());
+}
+teleInvPaint();
 function teleSet(on){
  teleOn=on;
  const b=document.getElementById('teletog');
@@ -988,6 +1010,8 @@ function teleVec(){
  if(teleKey['d']||teleKey['arrowright'])vy-=v;
  if(teleKey['q'])wz+=1.2;
  if(teleKey['e'])wz-=1.2;
+ if(teleInvY)vy=-vy;
+ if(teleInvW)wz=-wz;
  return {vx,vy,wz};
 }
 async function teleSend(v){
