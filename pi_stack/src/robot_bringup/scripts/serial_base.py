@@ -114,6 +114,15 @@ class SerialBase(Node):
         self.declare_parameter('s1_up', -88)
         self.declare_parameter('s1_down', 95)
         self.declare_parameter('repeat', 3)
+        # The chassis' mecanum wheel pairs are mounted mirrored relative to the
+        # textbook matrix in car_motion.c: a positive vy there drives the robot
+        # to its right, and a positive wz turns it clockwise.  Both were measured
+        # on the bench on 2026-11-23 (A/Q reversed, W/S correct).  Flip them here
+        # so /cmd_vel keeps the REP-103 convention the game manager and the
+        # simulator use, and flip the measured velocity back on the way in so
+        # /odom_raw stays physically correct (left strafe -> +y, CCW -> +yaw).
+        self.declare_parameter('invert_vy', True)
+        self.declare_parameter('invert_wz', True)
 
         port = self.get_parameter('port').value
         baud = int(self.get_parameter('baud').value)
@@ -129,6 +138,8 @@ class SerialBase(Node):
             'down': int(self.get_parameter('s1_down').value),
         }
         self._repeat = max(1, int(self.get_parameter('repeat').value))
+        self._sgn_y = -1.0 if bool(self.get_parameter('invert_vy').value) else 1.0
+        self._sgn_w = -1.0 if bool(self.get_parameter('invert_wz').value) else 1.0
 
         self._link = SerialLink(port, baud, self.get_logger())
         self.get_logger().info(f'chassis link open on {port} at {baud} 8N1')
@@ -152,8 +163,9 @@ class SerialBase(Node):
     # ---------------------------------------------------------------- inputs
     def _on_cmd(self, msg):
         self._vx = float(msg.linear.x)
-        self._vy = float(msg.linear.y)
-        self._wz = float(msg.angular.z)
+        # chassis convention -> firmware convention (see invert_vy/invert_wz)
+        self._vy = self._sgn_y * float(msg.linear.y)
+        self._wz = self._sgn_w * float(msg.angular.z)
         self._last_cmd = self._now()
 
     def _on_lift(self, msg):
@@ -194,6 +206,8 @@ class SerialBase(Node):
                 vx, vy, wz = (float(v) for v in parts[1:4])
             except ValueError:
                 return
+            vy *= self._sgn_y
+            wz *= self._sgn_w
             if self._publish_odom_ok:
                 self._publish_odom(vx, vy, wz, now)
         elif kind == 'B':
