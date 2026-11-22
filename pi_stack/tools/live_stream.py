@@ -225,12 +225,29 @@ def _field_base():
     return BASE['field']
 
 
-VIEW = {'mirror': False}           # teacher's handout is mirrored; flip live from the page
 MAP_S = 330.0                      # px per metre
 MAP_PAD = 26
 MAP_W = int(H.FIELD[1] * MAP_S) + 2 * MAP_PAD          # 2.00 m across
 MAP_H = int(H.FIELD[0] * MAP_S) + 2 * MAP_PAD          # 3.02 m down
-MAP_TOP = 30
+MAP_TOP = 0                        # the portrait pass carries no header band
+HEAD = 30                          # header band, added on the landscape canvas
+TEXT_OFF = {'on': False}           # transpose rotates text, so labels are redrawn
+
+
+def _t(d, xy, *a, **k):
+    """d.text, unless the frame is being drawn for a later transpose."""
+    if not TEXT_OFF['on']:
+        d.text(xy, *a, **k)
+
+
+def lx(x):
+    """landscape map: field x -> pixel x (the destination is on the left, like the sheet)"""
+    return MAP_PAD + x * MAP_S
+
+
+def ly(y):
+    """landscape map: field y -> pixel y (up the page)"""
+    return MAP_PAD + (H.FIELD[1] - y) * MAP_S
 
 
 def _sorted_draw(d):
@@ -249,9 +266,8 @@ def _sorted_draw(d):
     return d
 
 def mx(y):
-    """field y -> pixel x. The map is drawn the way the operator stands: the destination
-    is at the top, the start mat at the bottom, so field x runs down the page."""
-    return MAP_PAD + ((H.FIELD[1] - y) if not VIEW['mirror'] else y) * MAP_S
+    """portrait pass: field y -> pixel x (the finished frame is transposed to landscape)."""
+    return MAP_PAD + (H.FIELD[1] - y) * MAP_S
 
 
 def my(x):
@@ -294,9 +310,9 @@ def draw_course(d, W=2, letters=True):
                 outline=(150, 178, 148))
     d.rectangle([mx(1.40), my(2.42), mx(0.60), my(3.02)], fill=(186, 210, 238),
                 outline=(148, 170, 200))
-    d.text((mx(1.00) + 6, my(0.52) - 6), 'DESTINATION', fill=(70, 110, 74),
+    _t(d, (mx(1.00) + 6, my(0.52) - 6), 'DESTINATION', fill=(70, 110, 74),
            font=_font(13, True))
-    d.text((mx(1.00) + 6, my(2.72) - 6), 'START', fill=(60, 90, 130),
+    _t(d, (mx(1.00) + 6, my(2.72) - 6), 'START', fill=(60, 90, 130),
            font=_font(13, True))
 
     for k, (cx, cy) in COURSE_RACKS.items():
@@ -324,14 +340,27 @@ def draw_course(d, W=2, letters=True):
                 d.rectangle([mx(ly + 0.012), my(lx - 0.012),
                              mx(ly - 0.012), my(lx + 0.012)], fill=(150, 110, 40))
         if letters:
-            d.text(((x0 + x1) / 2 - 5, (y0 + y1) / 2 - 7), k, fill=(120, 88, 30),
+            _t(d, ((x0 + x1) / 2 - 5, (y0 + y1) / 2 - 7), k, fill=(120, 88, 30),
                    font=_font(14, True))
 
     for name, (px_, py_), col in (('START QR', START_POST, (245, 245, 245)),
                                   ('END QR', END_POST, (250, 210, 210))):
         x_, y_ = mx(py_), my(px_)
         d.rectangle([x_ - 7, y_ - 7, x_ + 7, y_ + 7], fill=col, outline=(40, 40, 40))
-        d.text((x_ + 10, y_ - 6), name, fill=(70, 74, 82), font=_font(12))
+        _t(d, (x_ + 10, y_ - 6), name, fill=(70, 74, 82), font=_font(12))
+
+
+def draw_labels(d):
+    """The same labels as draw_course(), placed straight on the landscape frame."""
+    d.text((lx(0.52) + 6, ly(1.00) - 6), 'DESTINATION', fill=(70, 110, 74),
+           font=_font(13, True))
+    d.text((lx(2.72) + 6, ly(1.00) - 6), 'START', fill=(60, 90, 130), font=_font(13, True))
+    for k, (cx, cy) in COURSE_RACKS.items():
+        d.text((lx(cx) - 5, ly(cy) - 7), k, fill=(120, 88, 30), font=_font(14, True))
+    for name, xy, col in (('START QR', START_POST, (245, 245, 245)),
+                          ('END QR', END_POST, (250, 210, 210))):
+        d.text((lx(xy[0]) + 10, ly(xy[1]) - 6), name, fill=(70, 74, 82), font=_font(12))
+    d.text((lx(2.93) - 24, ly(0.35) - 26), '0.50 m', fill=(70, 70, 78), font=_font(11, True))
 
 
 def draw_scale(d):
@@ -346,7 +375,7 @@ def draw_scale(d):
     for t in (0.10, 0.35, 0.60):
         lo, hi = sorted([mx(t - 0.006), mx(t + 0.006)])
         d.rectangle([lo, my(x - 0.016), hi, my(x + 0.016)], fill=(40, 40, 46))
-    d.text((mx(0.35) - 22, my(x) - 26), '0.50 m', fill=(70, 70, 78), font=_font(11, True))
+    _t(d, (mx(0.35) - 22, my(x) - 26), '0.50 m', fill=(70, 70, 78), font=_font(11, True))
 
 
 def _rack_clearance(px, py, pyaw, servo):
@@ -378,7 +407,8 @@ def real_map(pose, trail, scan, servo, extra=''):
     else:
         px, py, pyaw = REAL_ORIGIN[0], REAL_ORIGIN[1], math.pi
 
-    out = Image.new('RGB', (MAP_W, MAP_H + MAP_TOP + 26), (14, 17, 22))
+    TEXT_OFF['on'] = True          # transpose would rotate every label
+    out = Image.new('RGB', (MAP_W, MAP_H), (222, 219, 210))
     field = Image.new('RGB', (MAP_W, MAP_H), (222, 219, 210))
     d = _sorted_draw(ImageDraw.Draw(field, 'RGBA'))
     draw_course(d)
@@ -445,12 +475,21 @@ def real_map(pose, trail, scan, servo, extra=''):
     d.ellipse([mx(py) - 3, my(px) + MAP_TOP - 3, mx(py) + 3, my(px) + MAP_TOP + 3],
               fill=(224, 72, 60))
     if off:
-        d.text((mx(py) + 8, my(px) + MAP_TOP + 8),
+        _t(d, (mx(py) + 8, my(px) + MAP_TOP + 8),
                'ROBOT OFF THE FIELD x %+0.2f y %+0.2f (dry-run odom)' % (pose[0] + REAL_ORIGIN[0], pose[1] + REAL_ORIGIN[1])
                if pose else 'ROBOT OFF THE FIELD',
                fill=(224, 72, 60), font=_font(12, True))
 
     clear, near = _rack_clearance(px, py, pyaw, servo)
+    # Portrait -> landscape: transpose maps (px, py) to (py, px), which is exactly
+    # lx()/ly() above, so the pixels and the redrawn labels line up.
+    TEXT_OFF['on'] = False
+    land = out.transpose(Image.TRANSPOSE)
+    canvas = Image.new('RGB', (land.width, land.height + HEAD + 26), (14, 17, 22))
+    canvas.paste(land, (0, HEAD))
+    out = canvas
+    d = _sorted_draw(ImageDraw.Draw(out, 'RGBA'))
+    draw_labels(d)
     d.text((8, 4), 'x %+0.2f  y %+0.2f  yaw %+0.0f deg  body-to-rack %+0.3f m'
            % (px, py, math.degrees(pyaw) % 360.0, clear), fill=(215, 221, 232), font=_font(12))
     if near:
@@ -459,8 +498,8 @@ def real_map(pose, trail, scan, servo, extra=''):
            fill=(215, 221, 232), font=_font(12))
     if extra:
         d.text((200, 17), extra, fill=(140, 152, 168), font=_font(12))
-    d.text((8, MAP_H + MAP_TOP + 8),
-           'destination at the top, start mat at the bottom · blue = /odom trail · '
+    d.text((8, out.height - 18),
+           'plan sheet orientation: destination left, start mat right · blue = /odom trail · '
            'green = /scan inside the field', fill=(120, 132, 148), font=_font(12))
     return out
 
@@ -924,13 +963,7 @@ PAGE = """<!doctype html><meta charset=utf-8><title>DASE7503 live</title>
             style="background:#2b333f;border:1px solid #3a4553;color:#dfe3ea;padding:5px 9px;border-radius:6px;font:600 12px segoe ui;cursor:pointer">横移 正</button>
     <button id=invw onclick="teleFlip('w')"
             style="background:#2b333f;border:1px solid #3a4553;color:#dfe3ea;padding:5px 9px;border-radius:6px;font:600 12px segoe ui;cursor:pointer">转向 正</button>
-   </div>
-   <div class=hwrow style="margin-top:6px">
-    <button id=viewmir onclick="teleView()"
-            style="background:#2b333f;border:1px solid #3a4553;color:#dfe3ea;padding:5px 9px;border-radius:6px;font:600 12px segoe ui;cursor:pointer">图纸镜像</button>
-    <span class=lbl>换一种画法看方向</span>
-   </div>
-   <div class=big id=telecmd style="font-size:12px;margin-top:4px">v 0.00 / 0.00 · ω 0.00</div>
+   </div>   <div class=big id=telecmd style="font-size:12px;margin-top:4px">v 0.00 / 0.00 · ω 0.00</div>
   </div>
   <div class=card><h2>wheels · /cmd_vel → mecanum</h2>
    <div class=hwrow>
@@ -1092,11 +1125,6 @@ function teleSet(on){
  b.style.background=on?'#2f7d4b':'#2b333f';
  b.style.borderColor=on?'#3fae67':'#3a4553';
  if(!on)teleSend({vx:0,vy:0,wz:0});
-}
-async function teleView(){
- let m=document.getElementById('viewmir').textContent.indexOf('镜像')>=0;
- try{ const r=await fetch('/control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'view',mirror:!m})}); const j=await r.json(); m=!!j.mirror; }catch(e){}
- document.getElementById('viewmir').textContent=m?'图纸镜像':'图纸正视';
 }
 function teleVec(){
  const v=teleSpeed; let vx=0,vy=0,wz=0;
@@ -1275,15 +1303,6 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             body = {}
         action = body.get('action')
-        if action == 'view':                            # which way the field is drawn
-            VIEW['mirror'] = bool(body.get('mirror'))
-            out = json.dumps({'ok': True, 'mirror': VIEW['mirror']}).encode()
-            self.send_response(200)
-            self.send_header('Content-Type', 'application/json')
-            self.send_header('Content-Length', str(len(out)))
-            self.end_headers()
-            self.wfile.write(out)
-            return
         if REAL['host'] and action in ('drive', 'lift'):
             # Teleop from the laptop: the page cannot talk to the Pi directly, so
             # forward the command and hand the Pi's answer back.
