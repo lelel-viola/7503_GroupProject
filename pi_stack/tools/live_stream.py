@@ -918,9 +918,9 @@ PAGE = """<!doctype html><meta charset=utf-8><title>DASE7503 live</title>
     <button id=teletog onclick="teleSet(!teleOn)"
             style="background:#2b333f;border:1px solid #3a4553;color:#dfe3ea;padding:7px 12px;border-radius:6px;font:600 13px segoe ui;cursor:pointer">TELEOP 关</button>
     <select id=telespd style="background:#20262f;color:#dfe3ea;border:1px solid #3a4553;border-radius:6px;padding:6px">
-     <option value=0.06>慢 0.06</option>
-     <option value=0.10 selected>中 0.10</option>
-     <option value=0.15>快 0.15</option>
+     <option value=0.15>慢 0.15</option>
+     <option value=0.25 selected>中 0.25</option>
+     <option value=0.35>快 0.35</option>
     </select>
    </div>
    <div class=lbl style="margin-top:6px">T 开关 · W/S 前后 · A/D 横移 · Q/E 转 · R/F 升/降 · 空格急停</div>
@@ -1066,7 +1066,7 @@ function paintCam(){
 async function act(body){await fetch('/control',{method:'POST',body:JSON.stringify(body)})}
 // ---------- teleop: this laptop's keyboard drives the robot through the page
 const teleKey={};
-let teleOn=false, teleSpeed=0.10, teleAt=0;
+let teleOn=false, teleSpeed=0.25, teleAt=0;
 let teleInvY=localStorage.getItem('teleInvY2')==='1';
 let teleInvW=localStorage.getItem('teleInvW2')==='1';
 const teleBox=document.getElementById('telecmd');

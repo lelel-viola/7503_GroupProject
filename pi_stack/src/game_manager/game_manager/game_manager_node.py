@@ -99,7 +99,7 @@ class GameManager(Node):
         # Bench/demo: drive straight to each goal with the heading locked, the way
         # the simulator moves the robot, instead of asking Nav2 for a curve.
         self.declare_parameter('direct_drive', False)
-        self.declare_parameter('direct_speed', 0.18)
+        self.declare_parameter('direct_speed', 0.26)
         # route_script: JSON dumped by tools/dump_sim_route.py.  When set, every
         # navigation leg is taken verbatim from the recording, so the real robot
         # drives exactly the polyline the simulator drew (same lengths, same
