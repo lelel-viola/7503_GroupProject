@@ -232,10 +232,25 @@ MAP_H = int(H.FIELD[0] * MAP_S) + 2 * MAP_PAD          # 3.02 m down
 MAP_TOP = 30
 
 
+def _sorted_draw(d):
+    """Box-order agnostic ImageDraw: the map is drawn as a proper top view
+    (x right, y up), so callers passing (max, min) would raise 'x1 >= x0'."""
+    for name in ('rectangle', 'ellipse', 'rounded_rectangle'):
+        fn = getattr(d, name)
+
+        def wrap(xy, _fn=fn, **kw):
+            if len(xy) == 4:
+                x0, y0, x1, y1 = xy
+                xy = [min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)]
+            return _fn(xy, **kw)
+
+        setattr(d, name, wrap)
+    return d
+
 def mx(y):
     """field y -> pixel x. The map is drawn the way the operator stands: the destination
     is at the top, the start mat at the bottom, so field x runs down the page."""
-    return MAP_PAD + (H.FIELD[1] - y) * MAP_S
+    return MAP_PAD + y * MAP_S
 
 
 def my(x):
@@ -364,11 +379,11 @@ def real_map(pose, trail, scan, servo, extra=''):
 
     out = Image.new('RGB', (MAP_W, MAP_H + MAP_TOP + 26), (14, 17, 22))
     field = Image.new('RGB', (MAP_W, MAP_H), (222, 219, 210))
-    d = ImageDraw.Draw(field, 'RGBA')
+    d = _sorted_draw(ImageDraw.Draw(field, 'RGBA'))
     draw_course(d)
     draw_scale(d)
     out.paste(field, (0, MAP_TOP))
-    d = ImageDraw.Draw(out, 'RGBA')
+    d = _sorted_draw(ImageDraw.Draw(out, 'RGBA'))
 
     cone = [(mx(py), my(px))]
     for a in (pyaw - CAM_HALF_ANGLE, pyaw + CAM_HALF_ANGLE):
@@ -1041,8 +1056,8 @@ async function act(body){await fetch('/control',{method:'POST',body:JSON.stringi
 // ---------- teleop: this laptop's keyboard drives the robot through the page
 const teleKey={};
 let teleOn=false, teleSpeed=0.10, teleAt=0;
-let teleInvY=localStorage.getItem('teleInvY')==='1';
-let teleInvW=localStorage.getItem('teleInvW')==='1';
+let teleInvY=localStorage.getItem('teleInvY2')==='1';
+let teleInvW=localStorage.getItem('teleInvW2')==='1';
 const teleBox=document.getElementById('telecmd');
 function teleInvPaint(){
  const by=document.getElementById('invy'), bw=document.getElementById('invw');
@@ -1052,8 +1067,8 @@ function teleInvPaint(){
  bw.style.background=teleInvW?'#4a3a12':'#2b333f';
 }
 function teleFlip(k){
- if(k==='y'){teleInvY=!teleInvY;localStorage.setItem('teleInvY',teleInvY?'1':'0');}
- else {teleInvW=!teleInvW;localStorage.setItem('teleInvW',teleInvW?'1':'0');}
+ if(k==='y'){teleInvY=!teleInvY;localStorage.setItem('teleInvY2',teleInvY?'1':'0');}
+ else {teleInvW=!teleInvW;localStorage.setItem('teleInvW2',teleInvW?'1':'0');}
  teleInvPaint();
  if(teleOn)teleSend(teleVec());
 }
@@ -1074,8 +1089,7 @@ function teleVec(){
  if(teleKey['d']||teleKey['arrowright'])vy-=v;
  if(teleKey['q'])wz+=1.2;
  if(teleKey['e'])wz-=1.2;
- // Only the real chassis is mirrored; the sim already speaks ROS.
- if(isReal){ if(teleInvY)vy=-vy; if(teleInvW)wz=-wz; }
+ if(teleInvY)vy=-vy; if(teleInvW)wz=-wz;
  return {vx,vy,wz};
 }
 async function teleSend(v){
