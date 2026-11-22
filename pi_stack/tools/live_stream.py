@@ -76,8 +76,8 @@ def wheel_speeds(vx, vy, wz):
 # and wz negated relative to the ROS twist (serial_base's invert_vy/invert_wz).
 # The WHEELS card must undo that, otherwise the rollers animate backwards while
 # the robot drives correctly.  The simulated world uses the plain matrix.
-CHASSIS_INV_Y = True
-CHASSIS_INV_W = True
+CHASSIS_INV_Y = False
+CHASSIS_INV_W = False
 
 
 def chassis_wheels(vx, vy, wz):
