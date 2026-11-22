@@ -27,10 +27,14 @@ sys.path.insert(0, os.path.join(PI_STACK, 'tests'))
 import sim_harness as H  # noqa: E402
 
 PARAMS = os.path.join(H.GM_SRC, 'config', 'game_params.yaml')
-TRUE = {'A': (1.334, 0.321), 'B': (1.935, 1.610), 'C': (1.135, 1.460), 'D': (1.835, 0.621)}
+TRUE = {'A': (1.119, 1.481), 'B': (1.817, 0.634),
+                'C': (1.314, 0.305), 'D': (1.922, 1.632)}
 
 SCENARIOS = {
     'nominal': dict(seed=1),
+    # The calibrated jig pose: the same numbers `start_match.sh --calibrated` uses
+    # on the field, so this video is what the run should look like out there.
+    'jig': dict(seed=1, params=dict(start_x=2.8955, start_y=1.0500, start_yaw=3.1416)),
     'nav-refusals': dict(seed=1, nav_fail_n=3),
     'lift-fault': dict(seed=1, lift_dead=True),
     'slow-0.7x': dict(seed=1, speed_scale=0.7),

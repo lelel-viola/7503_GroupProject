@@ -32,6 +32,7 @@ so QR events can be injected by hand::
 """
 
 import json
+import itertools
 import math
 
 import rclpy
@@ -160,6 +161,11 @@ class GameManager(Node):
         self.declare_parameter('stop_range', 0.30)         # servo stop distance
         self.declare_parameter('lift_offset', 0.0)         # lift centre ahead of base_link
         self.declare_parameter('stage_distance', 0.35)
+        # Standing START / END posts: the planner treats them as obstacles.
+        self.declare_parameter('start_qr_x', 2.46)
+        self.declare_parameter('start_qr_y', 1.36)
+        self.declare_parameter('end_qr_x', 0.76)
+        self.declare_parameter('end_qr_y', 1.66)
         # Rear docking: both faces of a rack carry the same QR plate.  If the front
         # face is not readable the robot slides to a pre-computed pad BEHIND the rack,
         # spins 180 deg there (the only rotation in the mission) and docks backwards.
@@ -178,6 +184,10 @@ class GameManager(Node):
             self.declare_parameter(f'rack_{_k.lower()}_prefer_back', False)
         self.declare_parameter('rear_dock_enabled', True)
         self.declare_parameter('spin_w', 0.9)
+        self.declare_parameter('start_scan_w', 0.35)
+        self.declare_parameter('drive_yaw', 3.1416)
+        self.declare_parameter('hold_w', 0.20)
+        self.declare_parameter('hold_k', 2.5)
         self.declare_parameter('spin_tol', 0.05)
         self.declare_parameter('dock_timeout', 25.0)
         self.declare_parameter('servo_acquire_timeout', 2.5)
@@ -185,11 +195,18 @@ class GameManager(Node):
         # plate leaves the top of the frame from closer than ~0.27 m.  Back off once.
         self.declare_parameter('dock_backoff_speed', 0.08)   # reverse speed [m/s]
         self.declare_parameter('dock_backoff_time', 1.4)     # 0.11 m at 0.08 m/s
+        # racks whose lane is too narrow to strafe in during the dock (A: D is 0.803 m away)
+        self.declare_parameter('narrow_lane_racks', '')
         # The rear pad sits 0.29 m from the back plate; with a level camera
         # the plate is then 19 deg above the optical axis, outside the
         # 13.7 deg half field.  2.5 s at 0.08 m/s pulls back 0.20 m so the
         # plate comes back into frame.
         self.declare_parameter('rear_backoff_time', 2.5)
+        # C sits 0.20 m from the wall: a 180 deg spin there swings the chassis
+        # corners (0.150 m) through the wall, so the turn is made at a standoff
+        # point and the last 0.13 m is a sideways slide onto the pad.
+        self.declare_parameter('rear_spin_clear', 0.23)      # keep this far from a wall
+        self.declare_parameter('field_y', 2.00)
         self.declare_parameter('dock_backoff_after', 0.8)    # wait, then back off
         self.declare_parameter('v_servo', 0.08)
         self.declare_parameter('v_line', 0.10)
@@ -201,6 +218,12 @@ class GameManager(Node):
         # strafes to a point in front of it (no rotation at all) and waits there.
         self.declare_parameter('end_scan_standoff', 0.50)
         self.declare_parameter('end_scan_use_pose', True)
+        # The END plate is not at the destination centre on the real field (it sits in
+        # the lower-left corner of the zone), so the stand-off pose has to be given
+        # explicitly instead of being derived from destination_x/y.
+        self.declare_parameter('end_pad_x', 0.0)
+        self.declare_parameter('end_pad_y', 0.0)
+        self.declare_parameter('end_pad_yaw', 3.1416)
         # At the approach pose the rack's plate may sit just outside the camera's
         # field of view (Nav2 stops within 10 cm / 11 deg of the goal, the rack
         # position is only known to a few cm): after `delay` s without the QR,
@@ -259,7 +282,20 @@ class GameManager(Node):
         self._spin_w = self._param('spin_w')
         self._spin_tol = self._param('spin_tol')
         self._rear_tried = set()
+        self._rear_leg2 = None
+        self._rear_spin_done = False
         self._spin_target = None
+        self._start_sweep_at = None
+        self._scan_w = self._param('start_scan_w')
+        self._drive_yaw = self._param('drive_yaw')
+        self._hold_w = abs(self._param('hold_w'))
+        self._hold_k = self._param('hold_k')
+        self._start_seen = False
+        self._start_qr = (self._param('start_qr_x'), self._param('start_qr_y'))
+        # Racks whose approach lane is too narrow to strafe in (A sits 0.803 m from D).
+        self._narrow = set(x.strip().upper() for x in
+                            str(self.get_parameter('narrow_lane_racks').value).split(',')
+                            if x.strip())
         self._plate_to_center = self._param('plate_to_center')
         self._qr_offset_y = self._param('qr_offset_y')
         self._camera_forward = self._param('camera_forward')
@@ -277,6 +313,10 @@ class GameManager(Node):
         self._dry_run_dock_time = self._param('dry_run_dock_time')
         self._end_spin_w = self._param('end_scan_spin_w')
         self._end_standoff = self._param('end_scan_standoff')
+        _ex = float(self._param('end_pad_x') or 0.0)
+        _ey = float(self._param('end_pad_y') or 0.0)
+        self._end_pad = (_ex, _ey, float(self._param('end_pad_yaw'))) if (
+            _ex or _ey) else None
         self._end_use_pose = self._param('end_scan_use_pose')
         self._sweep_w = self._param('rack_scan_sweep_w')
         self._sweep_delay = self._param('rack_scan_sweep_delay')
@@ -316,7 +356,11 @@ class GameManager(Node):
         self._detections = {}     # text -> latest detection dict
         self._geometry_seen = False   # has qr_scanner ever published /qr_detection?
         self._tf_buffer = None
-        if self._use_nav2 and Buffer is not None:
+        # The buffer is needed in dry run too: with --bench the base is faked by
+        # fake_base (odom -> base_link) plus a static map -> odom, so the pose is
+        # real enough to drive along the planned route.  Without it every "drive"
+        # just waits dry_run_travel_time and the wheels never turn.
+        if Buffer is not None:
             self._tf_buffer = Buffer()
             self._tf_listener = TransformListener(self._tf_buffer, self)
 
@@ -364,6 +408,8 @@ class GameManager(Node):
         self._direct_speed = float(self.get_parameter('direct_speed').value)
         self._route = []
         self._route_i = 0
+        self._route_yaw = None
+        self._slot_plan = {}
         self._route_goal = None
 
         self._set_state(WAIT_START)
@@ -380,6 +426,7 @@ class GameManager(Node):
     def _on_qr(self, msg):
         # Decode happens in another node; queue here so the state machine
         # changes in one place (the timer) instead of inside a callback.
+        self.get_logger().info(f'qr in: {msg.data!r} (state {self._state})')
         self._mailbox.append(msg.data.strip())
         if len(self._mailbox) > 20:
             del self._mailbox[:-20]
@@ -412,7 +459,12 @@ class GameManager(Node):
             return
         if text == 'START':
             if self._state == WAIT_START:
-                self._begin_mission()
+                # Do not start driving from a swept heading: stop the sweep, let
+                # WAIT_START swing the body back to drive_yaw, then begin.
+                if not self._start_seen:
+                    self.get_logger().info('START QR in view; squaring the body up')
+                self._start_seen = True
+                self._cmd(0.0, 0.0)
             else:
                 self.get_logger().info('START QR ignored (mission already on)')
         elif text == 'END':
@@ -481,6 +533,7 @@ class GameManager(Node):
         self._mission_start = self.get_clock().now()
         self._delivered = []
         self._slots_used.clear()
+        self._plan_slots()
         self._slot_index = None
         self._queue = list(self._rack_order)
         self._dest_attempts = 0
@@ -684,19 +737,27 @@ class GameManager(Node):
         self._nav_client.send_goal_async(goal).add_done_callback(
             self._on_goal_response)
 
-    def _racks_for_route(self):
+    def _racks_for_route(self, keep_target=False):
         """Standing racks plus every rack already parked in the destination zone.
 
         A rack that has been delivered is no longer at its nominal centre, so the
-        destination slot takes its place in the obstacle list."""
+        slot it went into takes its place in the obstacle list.
+
+        ``keep_target`` puts the rack we are driving towards back into the list.
+        It has to be there: the straight run to its approach pose can cut a
+        corner of the rack itself (A -> B passes 0.274 m from B's centre where
+        0.339 m is needed), and the planner is the only thing that knows it."""
         out = {}
         for letter, (cx, cy) in self._nominal_racks().items():
-            if letter in self._delivered or letter == self._current_rack:
+            if letter in self._delivered:
+                continue
+            if letter == self._current_rack and not keep_target:
                 continue
             out[letter] = (cx, cy)
-        for i, slot in enumerate(self._destination_points or ()):
-            if i < len(self._delivered):
-                out[f'parked{i}'] = (slot[0], slot[1])
+        points = self._destination_points or ()
+        for i in sorted(self._slots_used):
+            if i < len(points):
+                out[f'parked{i}'] = (points[i][0], points[i][1])
         return out
 
     def _nominal_racks(self):
@@ -710,6 +771,7 @@ class GameManager(Node):
         return out
 
     def _start_route(self, x, y, yaw):
+        self._route_yaw = yaw
         pose = self._get_pose()
         if pose is None:
             self._arrive_at = self._now_plus(self._dry_run_time)
@@ -731,11 +793,17 @@ class GameManager(Node):
         else:
             ox = oy = 0.0
             hx, hy = 0.1245, 0.1045
-        extra = ()
+        # The START and END plates are standing posts on the field, not paint: a leg
+        # that clips them is a real crash.  Plan around them like any other box.
+        extra = tuple(
+            (self._param(f'{name}_x'), self._param(f'{name}_y'), 0.045, 0.045)
+            for name in ('start_qr', 'end_qr')
+            if self._param(f'{name}_x') is not None)
 
         def plan(fx, fy, tx, ty):
             pts = plan_route(fx + ox, fy + oy, tx + ox, ty + oy,
-                             self._racks_for_route(), hx, hy, extra=extra,
+                             self._racks_for_route(keep_target=not carrying),
+                             hx, hy, extra=extra,
                              pad=CARRY_PAD if carrying else 0.06,
                              on_fallback=lambda *a: self.get_logger().warn(
                                  'no collision-free route to (%.2f, %.2f); '
@@ -786,8 +854,18 @@ class GameManager(Node):
             self._on_arrival()
             return
         tx, ty = self._route[self._route_i]
-        vx, vy, done = strafe_cmd(pose, (tx, ty), pose.yaw,
+        # Translate only.  A loaded rack stands on the forks; any yaw rate swings it
+        # and can drop it, so the chassis keeps one heading for the whole mission and
+        # the mecanum wheels do the steering.  The small correction below only holds
+        # that heading against drift -- it never turns the robot to a new course.
+        heading = self._drive_yaw
+        err = wrap(heading - pose.yaw)
+        w = max(-self._hold_w, min(self._hold_w, self._hold_k * err))
+        vx, vy, done = strafe_cmd(pose, (tx, ty), heading,
                                   v_max=self._direct_speed, k=3.0, tol=0.020)
+        if abs(err) > 0.5:
+            # Drifted a long way off: stop sliding and let the hold bring it back.
+            vx, vy = 0.0, 0.0
         if done:
             self._route_i += 1
             if self._route_i >= len(self._route):
@@ -795,7 +873,7 @@ class GameManager(Node):
                 self._cmd(0.0, 0.0)
                 self._on_arrival()
             return
-        self._cmd(vx, 0.0, vy)
+        self._cmd(vx, w, vy)
 
     def _pose(self, x, y, yaw):
         msg = PoseStamped()
@@ -887,7 +965,16 @@ class GameManager(Node):
                     f'rack QR read on approach: {cached}')
                 self._handle_rack_qr(cached)
         elif self._state == DRIVE_TO_REAR_PAD:
-            self._set_state(SPIN_REAR)
+            if self._rear_spin_done:
+                pose = self._get_pose()
+                self.get_logger().info(
+                    f'on the rear pad of {self._current_rack}; waiting for its QR')
+                self._wait_pose = None if pose is None else (pose.x, pose.y)
+                self._set_state(WAIT_RACK_QR)
+                self._deadline = self._now_plus(self._rack_scan_timeout)
+            else:
+                self._rear_spin_done = True
+                self._set_state(SPIN_REAR)
         elif self._state == DRIVE_TO_DEST:
             if self._use_docking:
                 self._start_dock_slot()
@@ -966,6 +1053,35 @@ class GameManager(Node):
         now = self.get_clock().now()
 
         if self._state == WAIT_START:
+            # Sweep towards the START plate, not in a fixed sense: the plate is
+            # at a known field position, so the bearing error says which way is
+            # short.  From the nominal pose it is 41 deg off the nose and the
+            # short way takes 1.2 s; a fixed +wz sweep took 15.1 s because it
+            # went the long way round.
+            pose = self._get_pose()
+            if pose is None:
+                return
+            if self._start_seen:
+                # Swing back to the driving heading before the first leg: starting
+                # a leg at an angle is what made the chassis sweep into rack legs.
+                back = wrap(self._drive_yaw - pose.yaw)
+                if abs(back) < 0.05:
+                    self._cmd(0.0, 0.0)
+                    self._start_seen = False
+                    self._start_sweep_at = None
+                    self._begin_mission()
+                else:
+                    self._cmd(0.0, max(-0.5, min(0.5, 2.5 * back)), 0.0)
+                return
+            if self._start_sweep_at is None:
+                self._start_sweep_at = now + Duration(seconds=1.5)
+            if now >= self._start_sweep_at:
+                rel = wrap(math.atan2(self._start_qr[1] - pose.y,
+                                      self._start_qr[0] - pose.x) - pose.yaw)
+                if abs(rel) < 0.05:
+                    self._cmd(0.0, 0.0)
+                else:
+                    self._cmd(0.0, max(-self._scan_w, min(self._scan_w, 1.5 * rel)), 0.0)
             return
         if self._mission_timed_out():
             self._finish('mission timeout')
@@ -1005,6 +1121,17 @@ class GameManager(Node):
             err = wrap(self._spin_target - pose.yaw)
             if abs(err) < self._spin_tol:
                 self._cmd(0.0, 0.0)
+                if self._rear_leg2 is not None:
+                    # The turn was made away from the wall; slide onto the pad
+                    # with the heading held, so this is a translation, not a turn.
+                    leg2 = self._rear_leg2
+                    self._rear_leg2 = None
+                    self.get_logger().info(
+                        f'turned clear of the wall; sliding onto the rear pad '
+                        f'({leg2[0]:.2f}, {leg2[1]:.2f})')
+                    self._set_state(DRIVE_TO_REAR_PAD)
+                    self._drive_to(*leg2)
+                    return
                 self.get_logger().info(
                     f'now facing the back face (yaw {pose.yaw:+.2f}); '
                     f'waiting for the rear QR')
@@ -1105,7 +1232,11 @@ class GameManager(Node):
         self._hand_over()
         self._deadline = self._now_plus(self._dock_timeout)
         self._arrive_at = None
-        if not self._use_nav2 or self._tf_buffer is None:
+        # The docking servo only needs a pose, not Nav2.  On the bench (use_nav2 false,
+        # fake_base + TF in place) it has one, and skipping the servo there meant the
+        # lift went up wherever the approach pose happened to be -- half a metre short
+        # of the rack -- instead of under the rack.
+        if self._tf_buffer is None or self._get_pose() is None:
             self._dock = None
             self._arrive_at = self._now_plus(self._dry_run_dock_time)
             return False
@@ -1169,6 +1300,23 @@ class GameManager(Node):
             return None
         return tuple(vals)
 
+    def _spin_point(self, pad):
+        """Where the 180 deg turn actually happens.
+
+        A turn swings the chassis corners (0.150 m) plus the rack diagonals
+        (0.189 m) around the robot, so a pad closer than rear_spin_clear to a
+        side wall cannot be turned on.  Turn at the standoff point instead and
+        slide the last few centimetres sideways onto the pad.
+        """
+        clear = float(self._param('rear_spin_clear'))
+        depth = float(self._param('field_y'))
+        x, y, yaw = pad
+        if y < clear:
+            return (x, clear, yaw)
+        if y > depth - clear:
+            return (x, depth - clear, yaw)
+        return tuple(pad)
+
     def _go_round_back(self):
         """Front face unreadable: drive to the pad behind the rack, spin there."""
         letter = self._current_rack
@@ -1178,11 +1326,21 @@ class GameManager(Node):
         self._rear_tried.add(letter)
         self._face_yaw = wrap(self._front_yaw + math.pi)
         self._spin_target = pad[2]
-        self.get_logger().info(
-            f'rack {letter}: no QR on the front face; going round to the back '
-            f'({pad[0]:.2f}, {pad[1]:.2f}) and spinning 180 deg')
+        turn = self._spin_point(pad)
+        self._rear_leg2 = None
+        self._rear_spin_done = False
+        if (round(turn[0], 3), round(turn[1], 3)) != (round(pad[0], 3), round(pad[1], 3)):
+            self._rear_leg2 = (pad[0], pad[1], pad[2])
+            self.get_logger().info(
+                f'rack {letter}: rear pad ({pad[0]:.2f}, {pad[1]:.2f}) is too close '
+                f'to the wall to turn on; spinning at ({turn[0]:.2f}, {turn[1]:.2f}) '
+                f'then sliding onto the pad')
+        else:
+            self.get_logger().info(
+                f'rack {letter}: no QR on the front face; going round to the back '
+                f'({pad[0]:.2f}, {pad[1]:.2f}) and spinning 180 deg')
         self._set_state(DRIVE_TO_REAR_PAD)
-        self._drive_to(pad[0], pad[1], pad[2])
+        self._drive_to(turn[0], turn[1], turn[2])
         return True
 
     @staticmethod
@@ -1279,9 +1437,13 @@ class GameManager(Node):
                 heading = wrap(self._front_yaw + math.pi)
                 # fixed destination centre, not the last drop slot: the slot-based point
                 # can sit 0.15 m from a delivered rack, and the base spins here
-                dx_end = self._param('destination_x')
-                dy_end = self._param('destination_y')
-                tx, ty = dx_end + self._end_standoff, dy_end
+                if self._end_pad is not None:
+                    tx, ty, want_yaw = self._end_pad
+                else:
+                    dx_end = self._param('destination_x')
+                    dy_end = self._param('destination_y')
+                    tx, ty = dx_end + self._end_standoff, dy_end
+                    want_yaw = heading
                 if abs(pose.y - ty) > 0.05:
                     target = (pose.x, ty)
                 else:
@@ -1294,7 +1456,7 @@ class GameManager(Node):
                 # (happens after a rear dock, where the base was spun 180 deg): turn on the
                 # spot here.  Nothing is carried at this point and the standoff point is
                 # clear, so this is the second (and last) sanctioned rotation.
-                err = wrap(self._front_yaw + math.pi - pose.yaw)
+                err = wrap(want_yaw - pose.yaw)
                 if abs(err) > 0.25:
                     self._set_state(SPIN_END)
                 else:
@@ -1429,6 +1591,13 @@ class GameManager(Node):
                     f'plate centred; rack centre ({dock["centre"][0]:.3f}, '
                     f'{dock["centre"][1]:.3f}) from the QR')
             else:
+                # Centre only once the chassis is inside the lane.  Rack A sits
+                # 0.803 m from D, and out at the approach the chassis still overlaps
+                # D in x, so strafing there drags the body through D's legs.  Drive
+                # straight in until the nose is clear, then line up and push on.
+                if (self._current_rack in self._narrow
+                        and fwd > 0.34 and abs(left) > 0.04):
+                    vy = 0.0
                 self._cmd(v, 0.0, vy)
             return
 
@@ -1478,18 +1647,124 @@ class GameManager(Node):
     def _now_plus(self, seconds):
         return self.get_clock().now() + Duration(seconds=seconds)
 
+    def _next_rack_pose(self):
+        """Approach pose of the rack that follows the one on the plate.
+
+        None on the last rack: there is nothing to drive to, so the departure
+        cost of the slot does not matter."""
+        order = list(self._rack_order or ())
+        cur = self._current_rack
+        if not order or cur is None or cur not in order:
+            return None
+        nxt = order.index(cur) + 1
+        if nxt >= len(order):
+            return None
+        key = order[nxt].lower()
+        x = self._param(f'rack_{key}_x')
+        y = self._param(f'rack_{key}_y')
+        if x is None or y is None:
+            return None
+        return (float(x), float(y))
+
+    def _exit_cost(self, sx, sy, target, slot_xy):
+        """Cost of the leg that leaves a slot, and whether it had to fall back.
+
+        The rack we are about to drop stays put in that slot, so it is in the
+        obstacle list under the name ``dropped``.  A fallback here is exactly the
+        straight-line-through-the-rack failure, so it is scored as a veto."""
+        points = self._destination_points or ()
+        obstacles = {}
+        for letter, (cx, cy) in self._nominal_racks().items():
+            if letter in self._delivered or letter == self._current_rack:
+                continue
+            obstacles[letter] = (cx, cy)
+        for j in sorted(self._slots_used):
+            if j < len(points):
+                obstacles[f'parked{j}'] = (points[j][0], points[j][1])
+        obstacles['dropped'] = slot_xy
+        fell_back = []
+        pts = plan_route(sx, sy, target[0], target[1], obstacles,
+                         0.1245, 0.1045, pad=0.06,
+                         on_fallback=lambda *a: fell_back.append(1))
+        length = sum(math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1])
+                     for i in range(len(pts) - 1))
+        return length, bool(fell_back)
+
+    def _plan_slots(self):
+        """Assign every rack to a slot once, by shortest total path.
+
+        Picking the nearest slot rack by rack is a trap: each step looks fine and
+        the run still crosses the field twice.  Four racks is 24 permutations, so
+        score them all -- start, A's approach, its slot, B's approach, ... -- and
+        keep the cheapest.  The last slot also decides how far the robot has to
+        travel to the END plate.
+        """
+        self._slot_plan = {}
+        points = self._destination_points
+        racks = [k for k in self._rack_order if k not in self._delivered]
+        if not points or len(points) != len(racks):
+            return
+        appr = {}
+        for k in racks:
+            kk = k.lower()
+            appr[k] = (self._param(f'rack_{kk}_x'), self._param(f'rack_{kk}_y'))
+        pose = self._get_pose()
+        start = (pose.x, pose.y) if pose is not None else appr[racks[0]]
+        best = None
+        rows = {}
+        for i, (x, y, _yaw) in enumerate(points):
+            rows.setdefault(round(y, 1), []).append((x, i))
+
+        def feasible(perm):
+            # A row is entered from +x, so the deeper slot has to be filled first;
+            # otherwise the rack dropped beside it blocks the way back out.
+            for same in rows.values():
+                for xa, ia in same:
+                    for xb, ib in same:
+                        if xa < xb:
+                            if perm.index(ia) > perm.index(ib):
+                                return False
+            return True
+
+        for perm in itertools.permutations(range(len(points))):
+            if not feasible(perm):
+                continue
+            total = math.hypot(appr[racks[0]][0] - start[0],
+                               appr[racks[0]][1] - start[1])
+            for i, si in enumerate(perm):
+                sx, sy = points[si][0], points[si][1]
+                total += math.hypot(appr[racks[i]][0] - sx, appr[racks[i]][1] - sy)
+                if i + 1 < len(racks):
+                    total += math.hypot(sx - appr[racks[i + 1]][0],
+                                        sy - appr[racks[i + 1]][1])
+            if best is None or total < best[0]:
+                best = (total, perm)
+        if best is None:
+            return
+        self._slot_plan = {k: best[1][i] for i, k in enumerate(racks)}
+        self.get_logger().info(
+            'slot plan: %s (%.2f m)' % (
+                ', '.join('%s->%d' % (k, self._slot_plan[k] + 1) for k in racks),
+                best[0]))
+
     def _choose_slot(self):
-        """Pick the free drop slot nearest the robot without blocking a deeper one.
+        """Pick a free drop slot the robot can get into *and* back out of.
 
         Slots that share a y are one row, and a row can only be entered from +x,
         so the slot with the smallest x has to be filled before the ones behind
-        it.  Among the slots that are still reachable, take the one whose staging
-        pose is closest to where the robot is now - that is what stops a rack
-        from the near side being dragged across the zone to a far slot.
+        it.  Among the slots that are still reachable, score the whole trip --
+        the leg in plus the leg out towards the next rack -- and take the cheapest.
+        A slot whose exit has no collision-free route is vetoed: that is the
+        failure that turns into a straight line across the rack we just dropped.
         """
         points = self._destination_points
         if not points:
             return None
+        planned = self._slot_plan.get(self._current_rack)
+        if planned is not None and planned not in self._slots_used:
+            self.get_logger().info(
+                f'slot plan says {planned + 1} for rack {self._current_rack}')
+            return planned
         pose = self._get_pose()
         rows = {}
         for i, (x, y, _yaw) in enumerate(points):
@@ -1506,12 +1781,31 @@ class GameManager(Node):
         if pose is None:
             return usable[0]
         stage = self._stage_distance
-        best = None
+        nxt = self._next_rack_pose()
+        rack_xy = None
+        if self._current_rack:
+            k = self._current_rack.lower()
+            rack_xy = (self._param(f'rack_{k}_cx'), self._param(f'rack_{k}_cy'))
+        scored = []
         for i in usable:
             x, y, _yaw = points[i]
-            dist = math.hypot(x + stage - pose.x, y - pose.y)
-            if best is None or dist < best[0]:
-                best = (dist, i)
+            # The operator wants the drop nearest the rack it came from, so that
+            # straight-line distance sorts first; the whole trip only breaks ties.
+            near = math.hypot(x - rack_xy[0], y - rack_xy[1]) if rack_xy else 0.0
+            score = math.hypot(x + stage - pose.x, y - pose.y)
+            blocked = False
+            if nxt is not None:
+                out_len, blocked = self._exit_cost(x + stage, y, nxt, (x, y))
+                score += out_len + (50.0 if blocked else 0.0)
+            scored.append(((1 if blocked else 0, round(near, 3), round(score, 3)), i, near, score))
+        best = min(scored, key=lambda t: t[0])
+        if len(scored) > 1:
+            self.get_logger().info(
+                'slot choice: %s -> %d (next rack %s)' % (
+                    ', '.join('%d=%.2f/near %.2f%s' % (i + 1, sc, nr, '!' if key[0] else '')
+                              for key, i, nr, sc in scored),
+                    best[1] + 1,
+                    'yes' if nxt is not None else 'none'))
         return best[1]
 
     def _destination_pose(self):

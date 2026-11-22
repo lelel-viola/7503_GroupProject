@@ -56,6 +56,7 @@ class Supervisor(Node):
         self._timeout = timeout
         self._start = time.monotonic()
         self._started = False
+        self._last_tag = {}
         self._last_start = -99.0
         self._state = None
         self._state_since = None
@@ -113,11 +114,7 @@ class Supervisor(Node):
         if state not in ('WAIT_RACK_QR', 'DOCK_RACK'):
             self._active_tag = None
             self._active_rack = None
-        if state == 'WAIT_RACK_QR':
-            self._send_rack_qr()
-        elif state == 'WAIT_END_QR':
-            self._send('END')
-        elif state == 'DONE':
+        if state == 'DONE':
             self._done = True
 
     def _on_score(self, msg):
@@ -165,15 +162,54 @@ class Supervisor(Node):
             'stamp': self._elapsed(),
         })))
 
+    def _plate_visible(self, px, py, rng=0.80, half_angle=0.31):
+        """True when a plate at (px, py) sits inside the camera cone.
+
+        The real qr_node only sees what the Pi camera sees.  The chessboard run put
+        fx at 990 px on a 640 px frame, so the horizontal half angle is
+        atan(320/990) = 0.31 rad and the vertical one atan(240/982) = 0.24 rad.
+        """
+        if self._pose is None:
+            # Without a pose we cannot say what the camera sees.  Saying "visible"
+            # here is what let END land before the robot had driven to the plate.
+            return False
+        x, y, yaw = self._pose
+        cam_x = x + float(self._params.get('camera_forward', 0.1086)) * math.cos(yaw)
+        cam_y = y + float(self._params.get('camera_forward', 0.1086)) * math.sin(yaw)
+        dx, dy = px - cam_x, py - cam_y
+        fwd = dx * math.cos(yaw) + dy * math.sin(yaw)
+        left = -dx * math.sin(yaw) + dy * math.cos(yaw)
+        if fwd < 0.10 or math.hypot(dx, dy) > rng:
+            return False
+        return abs(math.atan2(left, fwd)) <= half_angle
+
+    def _plate_xy(self, name):
+        try:
+            return (float(self._params[f'{name}_x']), float(self._params[f'{name}_y']))
+        except KeyError:
+            return None
+
+    def _rack_plate(self, rack):
+        if not rack:
+            return None
+        key = rack.lower()
+        try:
+            cx = float(self._params[f'rack_{key}_cx'])
+            cy = float(self._params[f'rack_{key}_cy'])
+            off = float(self._params['plate_to_center'])
+        except KeyError:
+            return None
+        face = float(self._params.get('rack_front_yaw', 0.0))
+        return (cx + off * math.cos(face), cy + off * math.sin(face))
+
     def _send_rack_qr(self):
-        if self._rack_index >= len(self._rack_order):
-            self.get_logger().warning('no racks left but WAIT_RACK_QR entered')
+        if self._active_rack is None:
+            self.get_logger().warning('no rack claimed for WAIT_RACK_QR')
             return
-        rack = self._rack_order[self._rack_index]
-        self._rack_index += 1
-        tag = RACK_TAGS.get(rack, f'RACK{rack}_TEST')
+        tag = RACK_TAGS.get(self._active_rack, f'RACK{self._active_rack}_TEST')
         self._active_tag = tag
-        self._active_rack = rack
+        # Keep _active_rack: _tick needs the same rack to test the cone on the
+        # next 2 s repeat.  _on_state clears it when the state moves on.
         self._send(tag)
 
     def _send(self, payload):
@@ -190,17 +226,55 @@ class Supervisor(Node):
         self.get_logger().info(f'[{self._elapsed():6.1f}s] sent {payload}')
 
     def _tick(self):
-        # The node comes up long after this process, and a one-shot START is easy
-        # to miss while discovery is still settling: repeat it for the first
-        # minute until a rack is queued.
-        if self._elapsed() > 3.0 and self._elapsed() < 63.0:
-            now = self._elapsed()
-            if now - self._last_start > 10.0:
-                self._last_start = now
-                self._send('START')
+        now = self._elapsed()
+        # Discovery on the bench takes several seconds, and these are volatile
+        # topics: a single shot can land before the node is matched.  So repeat
+        # the tag every 2 s for as long as the state machine still asks for it
+        # and the plate is genuinely inside the camera cone.
+        if self._state in (None, 'IDLE', 'WAIT_START'):
+            # /game_state only fires on change, so a supervisor that comes up after
+            # the node is already waiting sees nothing: treat "no state yet" as
+            # "waiting for START" and keep offering the tag.
+            plate = self._plate_xy('start_qr')
+            if plate is not None and self._plate_visible(*plate):
+                self._repeat('START', now, self._send)
                 self._started = True
+            else:
+                self._nag('START', now, 'START plate not in view yet (pose %s, plate %s); the sweep must find it' % (self._pose, plate))
+        elif self._state == 'WAIT_RACK_QR':
+            if self._active_rack is None and self._rack_index < len(self._rack_order):
+                # Claim the next rack as soon as the node starts looking for it:
+                # the cone test needs a plate, and the plate needs a rack.  The
+                # index advances here, not on send, or every rack after the first
+                # would keep reporting the first one.
+                self._active_rack = self._rack_order[self._rack_index]
+                self._rack_index += 1
+            plate = self._rack_plate(self._active_rack)
+            if plate is not None and self._plate_visible(*plate):
+                self._repeat('RACK', now, self._send_rack_qr)
+            else:
+                self._nag('RACK', now,
+                          f'rack {self._active_rack} plate not in view; holding the tag')
+        elif self._state == 'WAIT_END_QR':
+            plate = self._plate_xy('end_qr')
+            if plate is not None and self._plate_visible(*plate):
+                self._repeat('END', now, self._send)
+            else:
+                self._nag('END', now, 'END plate not in view; holding the tag')
         if self._done or self._elapsed() > self._timeout:
             raise SystemExit
+
+    def _repeat(self, tag, now, fn):
+        if now - self._last_tag.get(tag, -99.0) < 2.0:
+            return
+        self._last_tag[tag] = now
+        fn(tag) if tag == 'END' or tag == 'START' else fn()
+
+    def _nag(self, tag, now, line):
+        if now - self._last_tag.get('nag' + tag, -99.0) < 6.0:
+            return
+        self._last_tag['nag' + tag] = now
+        self.get_logger().info(f'[{now:6.1f}s] {line}')
 
 
 def main():

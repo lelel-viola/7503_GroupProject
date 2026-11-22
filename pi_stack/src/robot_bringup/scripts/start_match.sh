@@ -7,6 +7,12 @@
 #                                   over /dev/esp32 (wheels off the ground); no fake_base
 #   start_match.sh --map ~/field_map.yaml
 #                                   field: sensors + Nav2 on a Cartographer map
+#   start_match.sh --calibrated     park the car in the screw-on jig: the start
+#                                   pose becomes the jig pose (default
+#                                   2.8955, 1.0500, pi), so map->odom is the same
+#                                   constant for the mapping run and for the match.
+#                                   Override with --jig-x/--jig-y/--jig-yaw or the
+#                                   JIG_X/JIG_Y/JIG_YAW environment variables.
 #   start_match.sh --odom-tf        field with the chassis: start bringup with
 #                                   publish_odom_tf:=true (/odom_raw -> /odom + TF,
 #                                   and /lift_cmd -> servo_s1)
@@ -62,6 +68,13 @@ TRIM_NAV2=${TRIM_NAV2:-0}
 START_X="2.72"
 START_Y="1.00"
 START_YAW="3.14159"
+# Calibrated placement: the car is parked in a screw-on jig so the SAME physical
+# pose is used for the mapping run and for the match.  map->odom then becomes a
+# constant.  --calibrated swaps the start pose for these numbers.
+JIG_X="${JIG_X:-2.8955}"
+JIG_Y="${JIG_Y:-1.0500}"
+JIG_YAW="${JIG_YAW:-3.14159}"
+CALIB=0
 
 usage() {
     sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'
@@ -87,6 +100,20 @@ while [ $# -gt 0 ]; do
         --no-sensors) SENSORS=0 ;;
         --supervisor) SUPERVISOR=1 ;;
         --odom-tf) ODOM_TF=1 ;;
+        --calibrated)
+            # Park the car in the jig: the start pose becomes the jig pose, so
+            # map->odom is the same constant at mapping time and at match time.
+            CALIB=1
+            START_X="$JIG_X"
+            START_Y="$JIG_Y"
+            START_YAW="$JIG_YAW"
+            ;;
+        --jig-x) JIG_X="${2:?--jig-x needs metres}"; shift
+            if [ "$CALIB" -eq 1 ]; then START_X="$JIG_X"; fi ;;
+        --jig-y) JIG_Y="${2:?--jig-y needs metres}"; shift
+            if [ "$CALIB" -eq 1 ]; then START_Y="$JIG_Y"; fi ;;
+        --jig-yaw) JIG_YAW="${2:?--jig-yaw needs radians}"; shift
+            if [ "$CALIB" -eq 1 ]; then START_YAW="$JIG_YAW"; fi ;;
         --no-docking) DOCKING=0 ;;
         --qr-side)
             QR_SIDE="${2:?--qr-side needs a length in metres}"
@@ -114,6 +141,11 @@ done
 if [ "$SUPERVISOR" -eq 1 ] && [ "$DESK" -eq 0 ]; then
     echo "--supervisor only makes sense with --desk" >&2
     exit 2
+fi
+if [ "$CALIB" -eq 1 ]; then
+    # Say the number out loud: everything on the field is measured from it.
+    echo "jig pose: x $START_X  y $START_Y  yaw $START_YAW"
+    echo "          map->odom is this pose; park the car in the jig and do not nudge it"
 fi
 if [ -n "$MAP" ] && [ "$DESK" -eq 1 ]; then
     echo "--map and --desk are mutually exclusive" >&2
@@ -254,7 +286,8 @@ if [ "$BENCH" -eq 1 ]; then
     # Perfect odometry from the fake base, real motion from the wheels: Nav2
     # then drives the same virtual robot as the simulation while the hardware
     # runs, so the whole mission can be rehearsed on a table.
-    start_bg fake_base ros2 launch robot_navigation fake_base.launch.py
+    start_bg fake_base ros2 launch robot_navigation fake_base.launch.py \
+        initial_x:="$START_X" initial_y:="$START_Y" initial_yaw:="$START_YAW"
     echo "base: fake_base odometry + real wheels/servo over $SERIAL_PORT"
 elif [ "$DESK" -eq 1 ] && [ -z "$SERIAL_PORT" ]; then
     start_bg fake_base ros2 launch robot_navigation fake_base.launch.py

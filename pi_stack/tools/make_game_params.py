@@ -41,11 +41,16 @@ FOOTPRINT = FOOT_HX                        # kept for older callers that want on
 # destination zone, both of which read back to within 15 mm).  The previous values
 # in this file were a y-mirrored reading of the same drawing, i.e. every rack was
 # 0.2-0.25 m off in y; see docs/FIX_NOTES.md, 2026-11-17.
+# Measured off page 2 of the organisers' drawing (3020 x 2000 mm field): the four
+# hatched blocks were found as dark-pixel blobs in a 4x render and converted with the
+# field border as the scale (0.3142 px/mm).  C is pinned by the drawing's own 130.00
+# dimension -- its 350 mm body sits 130 mm off the y = 0 edge, so its centre is at
+# 130 + 175 = 305 mm, not the 331 mm the blob's outline inflated it to.
 RACK_CENTRES = {
-    'A': (1.334, 0.321),     # far side, robot's left
-    'B': (1.935, 1.610),     # START side, robot's right
-    'C': (1.135, 1.460),     # far side, robot's right
-    'D': (1.835, 0.621),     # START side, robot's left
+    'A': (1.119, 1.481),
+    'B': (1.817, 0.634),
+    'C': (1.314, 0.305),
+    'D': (1.922, 1.632),
 }
 RACK_DEPTH = 0.14        # x extent (the QR face is on the +x side, towards START)
 RACK_WIDTH = 0.35        # y extent, legs included
@@ -66,13 +71,14 @@ CAMERA_FORWARD = 0.1086  # camera optical centre x on base_link (CAR CAD 2026-11
 CAMERA_PITCH = 0.0
 # Camera -> plate distance at the Nav2 goal.  A single value for every rack: with the
 # corrected centres no approach pose needs to stop closer (see the clearance table).
-APPROACH_RANGE = {'A': 0.62, 'B': 0.50, 'C': 0.50, 'D': 0.50}
+APPROACH_RANGE = {'A': 0.42, 'B': 0.52, 'C': 0.52, 'D': 0.52}
+FACE_YAW = {'A': math.pi, 'B': math.pi, 'C': math.pi, 'D': math.pi}   # A comes in on its back face
 # Optional sidestep per rack.  A needs one: its station sits 0.30 m south of D and
 # the car is 0.209 m wide, so the nominal gap to D's leg is only 20 mm - less than
 # the 50 mm Nav2 arrival error, and in A-B-C-D order D is still standing when A is
 # picked.  Parking 0.10 m further south keeps the wall clearance at 0.117 m and
 # leaves 0.12 m to D; the mecanum servo closes the 0.10 m sideways on the way in.
-APPROACH_DY = {'A': -0.10, 'B': 0.0, 'C': 0.0, 'D': 0.0}
+APPROACH_DY = {'A': -0.132, 'B': 0.0, 'C': 0.0, 'D': 0.0}
 STOP_RANGE = 0.44        # visual servo stops when the plate is this far ahead of the camera
                          # (0.44 keeps the plate inside the +/-13.7 deg vertical view;
                          # (the plate is 232 mm up and the camera sits at 132 mm looking level,
@@ -84,9 +90,9 @@ SPIN_R = 0.19            # swept radius when spinning with a rack
 REAR_PAD_BACK = 0.474    # pad distance behind the rack centre: 0.074 + 0.40 approach
 # 这一站离牌面 0.29 m、仰角 0.33 rad，Pi Camera 3 的上沿 0.40 rad：只剩 0.07 rad。
 # 到位冲过 6 cm 牌就出画，所以 WAIT_RACK_QR 里补了一次“后退 0.11 m 重新入画”。
-STAGE_DISTANCE = 0.35
+STAGE_DISTANCE = 0.30
 # Drop centres, filled in this order.  Rack footprint stays inside the zone.
-SLOTS = [(0.20, 0.52), (0.20, 1.48), (0.55, 0.52), (0.55, 1.48)]
+SLOTS = [(0.42, 0.535), (0.67, 0.535), (0.42, 1.30), (0.67, 1.30)]
 # Visiting order -- MANDATORY alphabetical A-B-C-D (course requirement, told to
 # the team; the written brief never spells it out, which is exactly why the
 # guard below exists).  Do not reorder: a non-alphabetical run is a rule breach,
@@ -162,9 +168,15 @@ def derive(centres):
     out = {'approach': {}, 'slots': [], 'rear': {}}
     for k in ORDER:
         cx, cy = centres[k]
-        x = cx + PLATE_TO_CENTER + CAMERA_FORWARD + APPROACH_RANGE[k]
+        # A sits only 0.803 m from D along x, and the docking needs 0.85 m once the
+        # back-off is added, so its +x lane is 1-2 cm short: approaching from +x makes
+        # the chassis graze D during the dock.  A therefore comes in on its back face
+        # (-x side), where the neighbouring rack is 0.8 m away in the other direction.
+        yaw = FACE_YAW[k]
+        sign = 1.0 if abs(yaw - math.pi) < 0.1 else -1.0
+        x = cx + sign * (PLATE_TO_CENTER + CAMERA_FORWARD + APPROACH_RANGE[k])
         y = cy + APPROACH_DY[k]
-        out['approach'][k] = (round(x, 3), round(y, 3), math.pi)
+        out['approach'][k] = (round(x, 3), round(y, 3), yaw)
         pad = rear_pad(k, centres)
         if pad is not None:
             out['rear'][k] = pad
@@ -263,6 +275,7 @@ def write_yaml(path, centres, d):
           f'   # per-rack override (0 = global)')
     w(f'    camera_forward: {fmt(CAMERA_FORWARD)}         # camera x on base_link [m] (robot_bringup camera_x)')
     w(f'    camera_pitch: {fmt(CAMERA_PITCH)}           # camera tilt up [rad] (shim it; qr_node --pitch-up)')
+    w('    dock_backoff_time: 0.60        # 0.05 m of reverse: the A lane is only that wide')
     w(f'    stop_range: {fmt(STOP_RANGE)}             # servo stops with the plate this far ahead of the camera [m]')
     w('    lift_offset: 0.0             # lift centre ahead of base_link centre [m]')
     w(f'    stage_distance: {fmt(STAGE_DISTANCE)}         # staging pose is this far behind the drop pose [m]')
@@ -275,6 +288,16 @@ def write_yaml(path, centres, d):
     w('    end_scan_spin_w: 0.0         # rad/s: turn in place while waiting for END (0 = off)')
     w('    end_scan_standoff: 0.50      # m: park this far past the END plate before reading it')
     w('    end_scan_use_pose: true      # true = go to the fixed END stand-off, not the last drop slot')
+    w('    # The START / END plates are standing posts, not paint: every route has to')
+    w('    # plan around them, or the robot drives through them on the way to a rack.')
+    w('    start_qr_x: 2.4600')
+    w('    start_qr_y: 1.3600')
+    w('    end_qr_x: 0.7600')
+    w('    end_qr_y: 1.6600')
+    w('    # Fixed stand-off that faces the END plate once the last rack is down.')
+    w('    end_pad_x: 1.1600')
+    w('    end_pad_y: 1.6600')
+    w('    end_pad_yaw: 3.1416')
     w('    rack_scan_strafe: 0.16       # m: lateral sweep when the front plate is out of view')
     w('    rack_scan_sweep_w: 0.0       # rad/s: sweep +-0.5 rad if the QR is not in view (0 = off)')
     w('    rack_scan_sweep_delay: 1.0   # s without the QR before the sweep starts')

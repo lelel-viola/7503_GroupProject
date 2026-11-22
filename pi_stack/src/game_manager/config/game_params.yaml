@@ -54,9 +54,10 @@ game_manager:
     rack_d_qr_offset_y: 0.0000   # per-rack override (0 = global)
     camera_forward: 0.1086         # camera x on base_link [m] (robot_bringup camera_x)
     camera_pitch: 0.0000           # camera tilt up [rad] (shim it; qr_node --pitch-up)
+    dock_backoff_time: 0.60        # 0.05 m of reverse: the A lane is only that wide
     stop_range: 0.4400             # servo stops with the plate this far ahead of the camera [m]
     lift_offset: 0.0             # lift centre ahead of base_link centre [m]
-    stage_distance: 0.3500         # staging pose is this far behind the drop pose [m]
+    stage_distance: 0.3000         # staging pose is this far behind the drop pose [m]
     dock_timeout: 25.0           # give up a rack / slot docking after this many seconds
     servo_acquire_timeout: 2.5   # no QR geometry for this long -> dock on the nominal centre
     v_servo: 0.08                # m/s while centring on the QR plate
@@ -66,6 +67,16 @@ game_manager:
     end_scan_spin_w: 0.0         # rad/s: turn in place while waiting for END (0 = off)
     end_scan_standoff: 0.50      # m: park this far past the END plate before reading it
     end_scan_use_pose: true      # true = go to the fixed END stand-off, not the last drop slot
+    # The START / END plates are standing posts, not paint: every route has to
+    # plan around them, or the robot drives through them on the way to a rack.
+    start_qr_x: 2.4600
+    start_qr_y: 1.3600
+    end_qr_x: 0.7600
+    end_qr_y: 1.6600
+    # Fixed stand-off that faces the END plate once the last rack is down.
+    end_pad_x: 1.1600
+    end_pad_y: 1.6600
+    end_pad_yaw: 3.1416
     rack_scan_strafe: 0.16       # m: lateral sweep when the front plate is out of view
     rack_scan_sweep_w: 0.0       # rad/s: sweep +-0.5 rad if the QR is not in view (0 = off)
     rack_scan_sweep_delay: 1.0   # s without the QR before the sweep starts
@@ -75,42 +86,42 @@ game_manager:
     spin_tol: 0.05               # rad: stop a spin this close to the target heading
 
     # One drop pose per delivery (robot centre = rack centre), in delivery order.
-    destination_points: "0.200,0.520,3.1416; 0.200,1.480,3.1416; 0.550,0.520,3.1416; 0.550,1.480,3.1416"
+    destination_points: "0.420,0.535,3.1416; 0.670,0.535,3.1416; 0.420,1.300,3.1416; 0.670,1.300,3.1416"
 
     # Nominal rack centres (fallback for docking) and Nav2 approach poses.
-    rack_a_cx: 1.3340
-    rack_a_cy: 0.3210
-    rack_a_x: 2.1370
-    rack_a_y: 0.2210
+    rack_a_cx: 1.1190
+    rack_a_cy: 1.4810
+    rack_a_x: 1.7220
+    rack_a_y: 1.3490
     rack_a_yaw: 3.1416
     # rear dock: pad behind the rack where the 180 deg spin is clear
-    rack_a_rear_x: 0.8600
-    rack_a_rear_y: 0.3210
+    rack_a_rear_x: 0.6450
+    rack_a_rear_y: 1.4810
     rack_a_rear_yaw: 0.0000
-    rack_b_cx: 1.9350
-    rack_b_cy: 1.6100
-    rack_b_x: 2.6180
-    rack_b_y: 1.6100
+    rack_b_cx: 1.8170
+    rack_b_cy: 0.6340
+    rack_b_x: 2.5200
+    rack_b_y: 0.6340
     rack_b_yaw: 3.1416
     # rear dock: pad behind the rack where the 180 deg spin is clear
-    rack_b_rear_x: 1.4610
-    rack_b_rear_y: 1.6100
+    rack_b_rear_x: 1.3430
+    rack_b_rear_y: 0.7540
     rack_b_rear_yaw: 0.0000
-    rack_c_cx: 1.1350
-    rack_c_cy: 1.4600
-    rack_c_x: 1.8180
-    rack_c_y: 1.4600
+    rack_c_cx: 1.3140
+    rack_c_cy: 0.3050
+    rack_c_x: 2.0170
+    rack_c_y: 0.3050
     rack_c_yaw: 3.1416
     # rear dock: pad behind the rack where the 180 deg spin is clear
-    rack_c_rear_x: 0.6610
-    rack_c_rear_y: 1.4600
+    rack_c_rear_x: 0.8400
+    rack_c_rear_y: 0.3050
     rack_c_rear_yaw: 0.0000
-    rack_d_cx: 1.8350
-    rack_d_cy: 0.6210
-    rack_d_x: 2.5180
-    rack_d_y: 0.6210
+    rack_d_cx: 1.9220
+    rack_d_cy: 1.6320
+    rack_d_x: 2.6250
+    rack_d_y: 1.6320
     rack_d_yaw: 3.1416
     # rear dock: pad behind the rack where the 180 deg spin is clear
-    rack_d_rear_x: 1.3610
-    rack_d_rear_y: 0.7410
+    rack_d_rear_x: 1.4480
+    rack_d_rear_y: 1.6320
     rack_d_rear_yaw: 0.0000

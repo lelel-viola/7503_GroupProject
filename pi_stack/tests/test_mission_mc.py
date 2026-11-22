@@ -35,7 +35,8 @@ LIMIT = 180.0
 
 BASE = H.load_params(PARAMS)
 LOAD_NODE = lambda: H.load_node_module(NODE, PKG)              # noqa: E731
-TRUE = {'A': (1.334, 0.321), 'B': (1.935, 1.610), 'C': (1.135, 1.460), 'D': (1.835, 0.621)}
+TRUE = {'A': (1.119, 1.481), 'B': (1.817, 0.634),
+                'C': (1.314, 0.305), 'D': (1.922, 1.632)}
 
 RESULTS = []
 
@@ -132,10 +133,13 @@ def main():
     check('it retried before giving up (3 up attempts + the safety down)',
           w.lift_ignored == 4, f'{w.lift_ignored} lift_cmd messages')
     # The first rack depends on rack_order, so the back-out end point has to be
-    # measured against that rack, not against a hard-coded x.
+    # measured against that rack, not against a hard-coded x.  Which way "out"
+    # points depends on the face the robot approaches from: A is read from -x
+    # (the destination side), every other rack from +x.
     first = str(BASE['rack_order']).split(',')[0].strip().upper()
+    out = 1.0 if BASE['rack_%s_x' % first.lower()] > TRUE[first][0] else -1.0
     check('it backs out and never reaches the drop zone',
-          w.robot.x > TRUE[first][0] + 0.10 and len(w.racks_in_zone()) == 0,
+          out * (w.robot.x - TRUE[first][0]) > 0.10 and len(w.racks_in_zone()) == 0,
           f'robot ended at ({w.robot.x:.2f}, {w.robot.y:.2f}) after failing on rack '
           f'{first} at x {TRUE[first][0]:.2f}; BACK_OUT ran before DONE '
           f'(open loop in the fake world: cmd_vel moves nothing)')

@@ -17,10 +17,12 @@ LOADER = lambda: H.load_node_module(None, H.GM_SRC)  # noqa: E731
 
 # TRUE rack centres, measured on the course drawing (see docs/FIX_NOTES.md section 6) --
 # what the real field looks like.  Keep in sync with tools/make_game_params.py.
-TRUE = {'A': (1.334, 0.321), 'B': (1.935, 1.610), 'C': (1.135, 1.460), 'D': (1.835, 0.621)}
+TRUE = {'A': (1.119, 1.481), 'B': (1.817, 0.634),
+                'C': (1.314, 0.305), 'D': (1.922, 1.632)}
 
 # The ORIGINAL repo's configuration (150x140 racks, approached from the side).
-OLD_CENTRES = {'A': (1.275, 1.580), 'B': (1.825, 0.510), 'C': (1.925, 1.720), 'D': (1.325, 0.200)}
+OLD_CENTRES = {'A': (1.275, 1.580), 'B': (1.825, 0.510),
+                'C': (1.325, 0.200), 'D': (1.925, 1.720)}
 OLD_APPROACH = {'A': (1.275, 1.230, math.pi / 2), 'B': (1.825, 0.860, -math.pi / 2),
                 'C': (1.925, 1.370, math.pi / 2), 'D': (1.325, 0.550, -math.pi / 2)}
 

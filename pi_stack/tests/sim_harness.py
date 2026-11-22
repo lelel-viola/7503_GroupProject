@@ -72,9 +72,9 @@ NODE_MARGIN = 0.005
 # start post stands just outside the start zone, the END plate somewhere on the
 # destination side.  Measure both (centre x/y and plate height) with
 # docs/field_measurement_sheet.md section 4 and change these two lines.
-START_PLATE = (2.30, 1.00)     # START post, QR faces +x, plate centre 0.15 m up
-END_PLATE = (0.10, 1.00)       # END frame on the destination wall, QR faces +x
-ROBOT_START = (2.72, 1.00, math.pi)
+START_PLATE = (2.50, 1.00)     # START post, QR faces +x, plate centre 0.15 m up
+END_PLATE = (0.76, 1.66)       # END frame in the lower-left corner of the destination zone, QR faces +x
+ROBOT_START = (2.88, 1.00, math.pi)
 
 
 def wrap(a):
