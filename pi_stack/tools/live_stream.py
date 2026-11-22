@@ -371,19 +371,17 @@ def _rack_clearance(px, py, pyaw, servo):
 def real_map(pose, trail, scan, servo, extra=''):
     """The course as the operator sees it, with the robot's own telemetry on top."""
     from PIL import Image, ImageDraw
-    if pose:
-        px, py = pose[0] + REAL_ORIGIN[0], pose[1] + REAL_ORIGIN[1]
-        pyaw = pose[2] + REAL_YAW
-    else:
-        px, py, pyaw = REAL_ORIGIN[0], REAL_ORIGIN[1], math.pi
+    # Measured on the bench: a strafe-left command really moves the car to its left,
+    # but the handout picture is the mirror image of the field, so the robot was drawn
+    # going right.  Mirror the pose (and the trail and the scan below) onto the picture
+    # -- the rack boxes stay where the handout puts them and the planner keeps the raw
+    # ROS coordinates.
+    rx = (pose[0] + REAL_ORIGIN[0]) if pose else REAL_ORIGIN[0]
+    ry = (pose[1] + REAL_ORIGIN[1]) if pose else REAL_ORIGIN[1]
+    ryaw = (pose[2] + REAL_YAW) if pose else math.pi
+    px, py, pyaw = rx, H.FIELD[1] - ry, -ryaw
 
     out = Image.new('RGB', (MAP_W, MAP_H + MAP_TOP + 26), (14, 17, 22))
-    field = Image.new('RGB', (MAP_W, MAP_H), (222, 219, 210))
-    d = _sorted_draw(ImageDraw.Draw(field, 'RGBA'))
-    draw_course(d)
-    draw_scale(d)
-    out.paste(field, (0, MAP_TOP))
-    d = _sorted_draw(ImageDraw.Draw(out, 'RGBA'))
     field = Image.new('RGB', (MAP_W, MAP_H), (222, 219, 210))
     d = _sorted_draw(ImageDraw.Draw(field, 'RGBA'))
     draw_course(d)
@@ -397,7 +395,8 @@ def real_map(pose, trail, scan, servo, extra=''):
     d.polygon(cone, fill=(255, 226, 120, 60))
 
     if trail:
-        pts = [(mx(y + REAL_ORIGIN[1]), my(x + REAL_ORIGIN[0])) for x, y in trail]
+        pts = [(mx(H.FIELD[1] - (y + REAL_ORIGIN[1])), my(x + REAL_ORIGIN[0]))
+               for x, y in trail]
         n = len(pts)
         if n > 1:
             # fade with age so the newest leg stands out instead of four trips
@@ -451,13 +450,14 @@ def real_map(pose, trail, scan, servo, extra=''):
               fill=(224, 72, 60))
     if off:
         d.text((mx(py) + 8, my(px) + MAP_TOP + 8),
-               'ROBOT OFF THE FIELD x %+0.2f y %+0.2f (dry-run odom)' % (pose[0] + REAL_ORIGIN[0], pose[1] + REAL_ORIGIN[1])
+               'ROBOT OFF THE FIELD x %+0.2f y %+0.2f (dry-run odom)' % (rx, ry)
                if pose else 'ROBOT OFF THE FIELD',
                fill=(224, 72, 60), font=_font(12, True))
 
-    clear, near = _rack_clearance(px, py, pyaw, servo)
+    clear, near = _rack_clearance(rx, ry, ryaw, servo)
+    # the header is the robot's own frame; only the drawing is mirrored onto the picture
     d.text((8, 4), 'x %+0.2f  y %+0.2f  yaw %+0.0f deg  body-to-rack %+0.3f m'
-           % (px, py, math.degrees(pyaw) % 360.0, clear), fill=(215, 221, 232), font=_font(12))
+           % (rx, ry, math.degrees(ryaw) % 360.0, clear), fill=(215, 221, 232), font=_font(12))
     if near:
         d.text((360, 4), 'tightest %s' % near, fill=(176, 132, 52), font=_font(12))
     d.text((8, 17), 'S1 %+0.0f deg' % (servo if servo is not None else 0),
