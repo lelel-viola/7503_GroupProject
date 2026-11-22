@@ -380,7 +380,10 @@ def real_map(pose, trail, scan, servo, extra=''):
     rx = (pose[0] + REAL_ORIGIN[0]) if pose else REAL_ORIGIN[0]
     ry = (pose[1] + REAL_ORIGIN[1]) if pose else REAL_ORIGIN[1]
     ryaw = (pose[2] + REAL_YAW) if pose else math.pi
-    px, py, pyaw = rx, H.FIELD[1] - ry, -ryaw
+    # Same mapping as the racks and the zones: this picture is a mirror of the
+    # room (the handout is), so a strafe reads reversed on it -- but the robot has
+    # to sit on the rack it is actually docking, or the drawn route is meaningless.
+    px, py, pyaw = rx, ry, ryaw
 
     out = Image.new('RGB', (MAP_W, MAP_H + MAP_TOP + 26), (14, 17, 22))
     field = Image.new('RGB', (MAP_W, MAP_H), (222, 219, 210))
@@ -396,7 +399,7 @@ def real_map(pose, trail, scan, servo, extra=''):
     d.polygon(cone, fill=(255, 226, 120, 60))
 
     if trail:
-        pts = [(mx(H.FIELD[1] - (y + REAL_ORIGIN[1])), my(x + REAL_ORIGIN[0]))
+        pts = [(mx(y + REAL_ORIGIN[1]), my(x + REAL_ORIGIN[0]))
                for x, y in trail]
         n = len(pts)
         if n > 1:
