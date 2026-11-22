@@ -11,6 +11,7 @@ Nothing here publishes on the ROS side: it only listens.
 """
 import argparse
 import json
+import os
 import math
 import threading
 import time
@@ -18,12 +19,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import rclpy
 from nav_msgs.msg import Odometry
+from std_msgs.msg import Int32, String
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from geometry_msgs.msg import Twist
 from sensor_msgs.msg import CompressedImage, LaserScan
 from std_msgs.msg import String
 
+MISSION_SH = os.path.join(os.path.expanduser('~'), '7503_GroupProject',
+                          'pi_stack', 'remote_table3.sh')
 HOME_POSE = (2.8955, 1.0500, math.pi)   # the jig pose a run starts from
 
 
@@ -78,6 +82,11 @@ class Feed(Node):
         self.create_subscription(Odometry, '/odom_raw', self._odom_raw, 6)
         self.create_subscription(String, '/lift_state', self._lift, 10)
         self.create_subscription(String, '/qr_detected', self._qr, 10)
+        # Mission progress for the page: the game manager reports state changes on
+        # /game_state and the score on /game_score.
+        self.create_subscription(String, '/game_state', self._game_state, 10)
+        self.create_subscription(Int32, '/game_score', self._game_score, 10)
+        STATE['mission'] = {'state': None, 'score': None, 'since': None}
         # Teleop: the laptop drives these through /drive and /lift.
         self.cmd_pub = self.create_publisher(Twist, '/cmd_vel', 10)
         self.lift_pub = self.create_publisher(String, '/lift_cmd', 10)
@@ -204,6 +213,15 @@ class Feed(Node):
                     }
             STATE['raw_pose'] = (p.x, p.y, stamp, yaw)
 
+    def _game_state(self, msg):
+        STATE['mission'] = {'state': msg.data.strip(), 'since': time.time(),
+                            'score': (STATE.get('mission') or {}).get('score')}
+
+    def _game_score(self, msg):
+        cur = STATE.get('mission') or {}
+        STATE['mission'] = {'state': cur.get('state'), 'since': cur.get('since'),
+                            'score': int(msg.data)}
+
     def _lift(self, msg):
         with LOCK:
             STATE['lift'] = msg.data.strip()
@@ -226,6 +244,7 @@ def snapshot():
             'lift': STATE['lift'],
             'qr': STATE['qr'],
         'home': STATE.get('home'),
+        'mission': STATE.get('mission'),
             'qr_age': round(now - STATE['qr_t'], 2) if STATE['qr_t'] else None,
             'rates': {k: round(v / span, 2) for k, v in STATE['count'].items()},
             'ages': {
@@ -321,6 +340,23 @@ class Handler(BaseHTTPRequestHandler):
             NODE.drive(body.get('vx', 0.0), body.get('vy', 0.0), body.get('wz', 0.0))
             reply = {'ok': True, 'vx': body.get('vx', 0.0), 'vy': body.get('vy', 0.0),
                      'wz': body.get('wz', 0.0)}
+        elif path == '/mission':
+            # The stack script restarts this very node, so acknowledge first and
+            # hand the work to a detached session.
+            def _kick():
+                time.sleep(0.6)
+                import subprocess
+                subprocess.Popen(['setsid', 'bash', MISSION_SH],
+                                 cwd=os.path.dirname(MISSION_SH),
+                                 stdout=open('/tmp/mission_once.log', 'ab'),
+                                 stderr=subprocess.STDOUT, start_new_session=True)
+            threading.Thread(target=_kick, daemon=True).start()
+            reply = {'ok': True, 'script': MISSION_SH}
+        elif path == '/mission/stop':
+            import subprocess
+            subprocess.run(['pkill', '-9', '-f', 'game_manager'], check=False)
+            subprocess.run(['pkill', '-9', '-f', 'mission_supervisor'], check=False)
+            reply = {'ok': True, 'stopped': True}
         elif path == '/home':
             tx = float(body.get('x', HOME_POSE[0]))
             ty = float(body.get('y', HOME_POSE[1]))

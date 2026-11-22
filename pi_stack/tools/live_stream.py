@@ -481,6 +481,8 @@ def real_post(action, body):
                                          'wz': body.get('wz', 0.0)}
     elif action == 'home':
         url, payload = base + '/home', {}
+    elif action == 'mission':
+        url, payload = base + '/mission', {}
     else:
         url, payload = base + '/lift', {'cmd': body.get('cmd', '')}
     try:
@@ -591,6 +593,9 @@ def real_loop(host, port):
         extra = 'real: /odom %.0f Hz  /scan %.0f Hz  /camera %.0f Hz   wheels %s' % (
             rates.get('odom', 0), rates.get('scan', 0), rates.get('cam', 0),
             ' '.join('%+.2f' % w for w in chassis_wheels(vx, vy, wz)))
+        mi = tele.get('mission') or {}
+        if mi.get('state'):
+            extra = 'MISSION %s  score %s   |   %s' % (mi['state'], mi.get('score'), extra)
         publish(real_map(pose, trail, scan_now, SERVO['deg'], extra), t_now)
         time.sleep(0.03)
 
@@ -965,6 +970,10 @@ PAGE = """<!doctype html><meta charset=utf-8><title>DASE7503 live</title>
     <button id=homebtn onclick="teleHome()"
             style="background:#2b333f;border:1px solid #3a4553;color:#dfe3ea;padding:5px 9px;border-radius:6px;font:600 12px segoe ui;cursor:pointer">回起点</button>
    </div>
+   <div class=hwrow style="margin-top:6px">
+    <button id=misbtn onclick="teleMission()"
+            style="background:#2b333f;border:1px solid #3a4553;color:#dfe3ea;padding:5px 9px;border-radius:6px;font:600 12px segoe ui;cursor:pointer">跑整场</button>
+   </div>
    <div class=big id=telecmd style="font-size:12px;margin-top:4px">v 0.00 / 0.00 · ω 0.00</div>
   </div>
   <div class=card><h2>wheels · /cmd_vel → mecanum</h2>
@@ -1144,6 +1153,12 @@ async function teleSend(v){
        {action:'drive',vx:v.vx,vy:v.vy,wz:v.wz})})}catch(e){}
  teleBox.textContent='v '+v.vx.toFixed(2)+' / '+v.vy.toFixed(2)+' · ω '+v.wz.toFixed(2);
 }
+async function teleMission(){
+ try{const r=await fetch('/control',{method:'POST',body:JSON.stringify({action:'mission'})});
+     const j=await r.json();
+     teleBox.textContent=j.ok?'整场启动…约 40 s 后开跑':'启动失败';
+ }catch(e){teleBox.textContent='启动失败';}
+}
 async function teleHome(){
  try{const r=await fetch('/control',{method:'POST',body:JSON.stringify({action:'home'})});
      const j=await r.json();
@@ -1311,7 +1326,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             body = {}
         action = body.get('action')
-        if REAL['host'] and action in ('drive', 'lift', 'home'):
+        if REAL['host'] and action in ('drive', 'lift', 'home', 'mission'):
             # Teleop from the laptop: the page cannot talk to the Pi directly, so
             # forward the command and hand the Pi's answer back.
             out = real_post(action, body)
