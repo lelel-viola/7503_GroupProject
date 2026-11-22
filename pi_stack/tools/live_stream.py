@@ -64,6 +64,7 @@ WHEEL_X, WHEEL_Y = 0.082, 0.0795
 SERVO_UP, SERVO_DOWN = -88.0, 95.0
 SERVO_RATE = 130.0                     # deg/s, roughly what the S1 horn does at 6 V
 SERVO = {'deg': SERVO_DOWN, 'want': False}
+HOME = {'target': None}          # sim: (x, y, yaw) the fake chassis drives back to
 LIDAR_RANGE = 3.0
 CAM_FWD, CAM_HALF_ANGLE, CAM_RANGE = 0.1086, 0.31, 0.75
 
@@ -478,6 +479,8 @@ def real_post(action, body):
         url, payload = base + '/drive', {'vx': body.get('vx', 0.0),
                                          'vy': body.get('vy', 0.0),
                                          'wz': body.get('wz', 0.0)}
+    elif action == 'home':
+        url, payload = base + '/home', {}
     else:
         url, payload = base + '/lift', {'cmd': body.get('cmd', '')}
     try:
@@ -805,6 +808,27 @@ def mission(seed, pad, order, fps, speed):
                       collisions=dict(snap['collisions']), reason=world.done_reason or '')
 
 
+def home_step(x, y, yaw, tx, ty, tyaw):
+    """One tick of the homing controller: (vx, vy, wz, arrived)."""
+    dx, dy = tx - x, ty - y
+    ex = math.cos(yaw) * dx + math.sin(yaw) * dy
+    ey = -math.sin(yaw) * dx + math.cos(yaw) * dy
+    dist = math.hypot(dx, dy)
+    dyaw = (tyaw - yaw + math.pi) % (2.0 * math.pi) - math.pi
+    if dist < 0.02 and abs(dyaw) < 0.08:
+        return 0.0, 0.0, 0.0, True
+    vx = max(-0.22, min(0.22, 0.9 * ex))
+    vy = max(-0.22, min(0.22, 0.9 * ey))
+    wz = max(-0.5, min(0.5, 1.6 * dyaw))
+    if abs(dyaw) > 0.5:                       # square up first, then translate
+        vx *= 0.2
+        vy *= 0.2
+    if dist < 0.06:                           # ease into the last few centimetres
+        vx *= 0.45
+        vy *= 0.45
+    return vx, vy, wz, False
+
+
 def sim_teleop(fps):
     """Drive the *simulated* chassis from the page keyboard.
 
@@ -827,12 +851,20 @@ def sim_teleop(fps):
         dt = max(1e-3, min(0.2, now - last))
         last = now
         cmd = TELE['cmd'] if (now - TELE['t']) < TELE['deadman'] else (0.0, 0.0, 0.0)
+        homing = HOME['target'] is not None and (now - TELE['t']) >= TELE['deadman']
+        if homing:
+            hx, hy, hyaw, arrived = home_step(x, y, yaw, *HOME['target'])
+            cmd = (hx, hy, hyaw)
+            if arrived:
+                HOME['target'] = None
+                cmd = (0.0, 0.0, 0.0)
         # The map is drawn the way the (mirrored) handout is laid out, so a
         # sideways step and a turn both read back to front on it.  Mirror the
         # keyboard input here so the cartoon moves the way the real chassis
         # does in the room; only this demo loop is affected, the mission path
         # (fake_base + game_manager) keeps plain ROS signs.
-        cmd = (cmd[0], -cmd[1], -cmd[2])
+        if not homing:
+            cmd = (cmd[0], -cmd[1], -cmd[2])
         a = dt / (0.2 + dt)                       # same lag the harness uses
         for i in range(3):
             v[i] += a * (cmd[i] - v[i])
@@ -929,7 +961,11 @@ PAGE = """<!doctype html><meta charset=utf-8><title>DASE7503 live</title>
             style="background:#2b333f;border:1px solid #3a4553;color:#dfe3ea;padding:5px 9px;border-radius:6px;font:600 12px segoe ui;cursor:pointer">横移 正</button>
     <button id=invw onclick="teleFlip('w')"
             style="background:#2b333f;border:1px solid #3a4553;color:#dfe3ea;padding:5px 9px;border-radius:6px;font:600 12px segoe ui;cursor:pointer">转向 正</button>
-   </div>   <div class=big id=telecmd style="font-size:12px;margin-top:4px">v 0.00 / 0.00 · ω 0.00</div>
+   </div>      <div class=hwrow style="margin-top:6px">
+    <button id=homebtn onclick="teleHome()"
+            style="background:#2b333f;border:1px solid #3a4553;color:#dfe3ea;padding:5px 9px;border-radius:6px;font:600 12px segoe ui;cursor:pointer">回起点</button>
+   </div>
+   <div class=big id=telecmd style="font-size:12px;margin-top:4px">v 0.00 / 0.00 · ω 0.00</div>
   </div>
   <div class=card><h2>wheels · /cmd_vel → mecanum</h2>
    <div class=hwrow>
@@ -1108,6 +1144,12 @@ async function teleSend(v){
        {action:'drive',vx:v.vx,vy:v.vy,wz:v.wz})})}catch(e){}
  teleBox.textContent='v '+v.vx.toFixed(2)+' / '+v.vy.toFixed(2)+' · ω '+v.wz.toFixed(2);
 }
+async function teleHome(){
+ try{const r=await fetch('/control',{method:'POST',body:JSON.stringify({action:'home'})});
+     const j=await r.json();
+     teleBox.textContent=j.ok?(j.sim?'回起点…（仿真）':'回起点…'):'回起点失败';
+ }catch(e){teleBox.textContent='回起点失败';}
+}
 async function teleLift(word){
  try{await fetch('/control',{method:'POST',body:JSON.stringify({action:'lift',cmd:word})})}catch(e){}
  teleBox.textContent='lift '+word;
@@ -1269,7 +1311,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             body = {}
         action = body.get('action')
-        if REAL['host'] and action in ('drive', 'lift'):
+        if REAL['host'] and action in ('drive', 'lift', 'home'):
             # Teleop from the laptop: the page cannot talk to the Pi directly, so
             # forward the command and hand the Pi's answer back.
             out = real_post(action, body)
@@ -1287,11 +1329,28 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(out)
             return
+        if action == 'home':                          # sim mode: drive back to the start
+            params = H.load_params(R.PARAMS)
+            HOME['target'] = (float(params.get('start_x', 2.88)),
+                              float(params.get('start_y', 1.00)),
+                              float(params.get('start_yaw', math.pi)))
+            TELE['t'] = -1e9
+            out = json.dumps({'ok': True, 'sim': True,
+                              'target': [round(v, 3) for v in HOME['target']]}).encode()
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+            return
         if action in ('drive', 'lift'):                # sim mode: drive the fake chassis
             if action == 'drive':
-                TELE['cmd'] = (float(body.get('vx') or 0.0), float(body.get('vy') or 0.0),
-                               float(body.get('wz') or 0.0))
-                TELE['t'] = time.time()
+                cmd = (float(body.get('vx') or 0.0), float(body.get('vy') or 0.0),
+                       float(body.get('wz') or 0.0))
+                TELE['cmd'] = cmd
+                if any(abs(v) > 1e-6 for v in cmd):   # a real keypress, not the idle zero
+                    TELE['t'] = time.time()
+                    HOME['target'] = None
             else:
                 SERVO['want'] = str(body.get('cmd') or '').lower() == 'up'
             self.send_response(200)

@@ -24,6 +24,38 @@ from geometry_msgs.msg import Twist
 from sensor_msgs.msg import CompressedImage, LaserScan
 from std_msgs.msg import String
 
+HOME_POSE = (2.8955, 1.0500, math.pi)   # the jig pose a run starts from
+
+
+def wrap(a):
+    while a > math.pi:
+        a -= 2.0 * math.pi
+    while a < -math.pi:
+        a += 2.0 * math.pi
+    return a
+
+
+def home_step(x, y, yaw, tx, ty, tyaw):
+    """One tick of the homing controller: (vx, vy, wz, arrived)."""
+    dx, dy = tx - x, ty - y
+    ex = math.cos(yaw) * dx + math.sin(yaw) * dy
+    ey = -math.sin(yaw) * dx + math.cos(yaw) * dy
+    dist = math.hypot(dx, dy)
+    dyaw = wrap(tyaw - yaw)
+    if dist < 0.02 and abs(dyaw) < 0.08:
+        return 0.0, 0.0, 0.0, True
+    vx = max(-0.22, min(0.22, 0.9 * ex))
+    vy = max(-0.22, min(0.22, 0.9 * ey))
+    wz = max(-0.5, min(0.5, 1.6 * dyaw))
+    if abs(dyaw) > 0.5:                       # square up first, then translate
+        vx *= 0.2
+        vy *= 0.2
+    if dist < 0.06:                           # ease into the last few centimetres
+        vx *= 0.45
+        vy *= 0.45
+    return vx, vy, wz, False
+
+
 STATE = {
     'jpeg': None, 'jpeg_t': 0.0,
     'odom': None, 'odom_t': 0.0, 'raw': None, 'raw_pose': None,
@@ -51,6 +83,12 @@ class Feed(Node):
         self.lift_pub = self.create_publisher(String, '/lift_cmd', 10)
         self.last_cmd = 0.0
         self.create_timer(0.15, self._deadman)
+        # One-button homing: the page posts /home and this thread drives back to
+        # HOME_POSE with the same mecanum primitives the mission uses.  Any manual
+        # /drive cancels it.
+        self.home_target = None
+        self.home_state = {'active': False, 'dist': None, 'yaw': None}
+        STATE['home'] = self.home_state
 
     def drive(self, vx, vy, wz):
         msg = Twist()
@@ -62,6 +100,38 @@ class Feed(Node):
 
     def lift(self, word):
         self.lift_pub.publish(String(data=word))
+
+    def home_to(self, x, y, yaw):
+        self.home_cancel()
+        target = (float(x), float(y), float(yaw))
+        self.home_target = target
+        threading.Thread(target=self._home_loop, args=(target,), daemon=True).start()
+
+    def home_cancel(self):
+        self.home_target = None
+
+    def _home_loop(self, target):
+        started = time.time()
+        while self.home_target is target and time.time() - started < 90.0:
+            odom = STATE.get('odom')
+            if odom is None:
+                time.sleep(0.1)
+                continue
+            vx, vy, wz, done = home_step(odom['x'], odom['y'], odom['yaw'], *target)
+            dist = math.hypot(target[0] - odom['x'], target[1] - odom['y'])
+            self.home_state = {'active': not done, 'dist': round(dist, 3),
+                               'yaw': round(math.degrees(wrap(target[2] - odom['yaw'])), 1)}
+            STATE['home'] = self.home_state
+            self.drive(vx, vy, wz)
+            if done:
+                break
+            time.sleep(0.1)
+        if self.home_target is target:
+            self.home_target = None
+            self.drive(0.0, 0.0, 0.0)
+        self.home_state = {'active': False, 'dist': self.home_state.get('dist'),
+                           'yaw': self.home_state.get('yaw')}
+        STATE['home'] = self.home_state
 
     def _deadman(self):
         # The page sends a command every 120 ms while a key is held.  If the laptop
@@ -155,6 +225,7 @@ def snapshot():
             'scan': STATE['scan'] or [],
             'lift': STATE['lift'],
             'qr': STATE['qr'],
+        'home': STATE.get('home'),
             'qr_age': round(now - STATE['qr_t'], 2) if STATE['qr_t'] else None,
             'rates': {k: round(v / span, 2) for k, v in STATE['count'].items()},
             'ages': {
@@ -243,9 +314,19 @@ class Handler(BaseHTTPRequestHandler):
             return
         reply = {'ok': False}
         if path == '/drive':
+            # only a real keypress cancels homing: the page also posts an idle zero
+            # every ~110 ms while TELEOP is armed
+            if any(abs(float(body.get(k, 0.0) or 0.0)) > 1e-6 for k in ('vx', 'vy', 'wz')):
+                NODE.home_cancel()
             NODE.drive(body.get('vx', 0.0), body.get('vy', 0.0), body.get('wz', 0.0))
             reply = {'ok': True, 'vx': body.get('vx', 0.0), 'vy': body.get('vy', 0.0),
                      'wz': body.get('wz', 0.0)}
+        elif path == '/home':
+            tx = float(body.get('x', HOME_POSE[0]))
+            ty = float(body.get('y', HOME_POSE[1]))
+            tyaw = float(body.get('yaw', HOME_POSE[2]))
+            NODE.home_to(tx, ty, tyaw)
+            reply = {'ok': True, 'x': tx, 'y': ty, 'yaw': tyaw}
         elif path == '/lift':
             word = str(body.get('cmd', '')).strip().lower()
             if word in ('up', 'down'):
