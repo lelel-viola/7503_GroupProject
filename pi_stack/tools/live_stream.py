@@ -78,8 +78,8 @@ def wheel_speeds(vx, vy, wz):
 # and wz negated relative to the ROS twist (serial_base's invert_vy/invert_wz).
 # The WHEELS card must undo that, otherwise the rollers animate backwards while
 # the robot drives correctly.  The simulated world uses the plain matrix.
-CHASSIS_INV_Y = False
-CHASSIS_INV_W = False
+CHASSIS_INV_Y = True
+CHASSIS_INV_W = True
 
 
 def chassis_wheels(vx, vy, wz):
@@ -225,6 +225,7 @@ def _field_base():
     return BASE['field']
 
 
+VIEW = {'mirror': False}           # teacher's handout is mirrored; flip live from the page
 MAP_S = 330.0                      # px per metre
 MAP_PAD = 26
 MAP_W = int(H.FIELD[1] * MAP_S) + 2 * MAP_PAD          # 2.00 m across
@@ -250,7 +251,7 @@ def _sorted_draw(d):
 def mx(y):
     """field y -> pixel x. The map is drawn the way the operator stands: the destination
     is at the top, the start mat at the bottom, so field x runs down the page."""
-    return MAP_PAD + (H.FIELD[1] - y) * MAP_S
+    return MAP_PAD + ((H.FIELD[1] - y) if not VIEW['mirror'] else y) * MAP_S
 
 
 def my(x):
@@ -924,6 +925,11 @@ PAGE = """<!doctype html><meta charset=utf-8><title>DASE7503 live</title>
     <button id=invw onclick="teleFlip('w')"
             style="background:#2b333f;border:1px solid #3a4553;color:#dfe3ea;padding:5px 9px;border-radius:6px;font:600 12px segoe ui;cursor:pointer">转向 正</button>
    </div>
+   <div class=hwrow style="margin-top:6px">
+    <button id=viewmir onclick="teleView()"
+            style="background:#2b333f;border:1px solid #3a4553;color:#dfe3ea;padding:5px 9px;border-radius:6px;font:600 12px segoe ui;cursor:pointer">图纸镜像</button>
+    <span class=lbl>换一种画法看方向</span>
+   </div>
    <div class=big id=telecmd style="font-size:12px;margin-top:4px">v 0.00 / 0.00 · ω 0.00</div>
   </div>
   <div class=card><h2>wheels · /cmd_vel → mecanum</h2>
@@ -1086,6 +1092,11 @@ function teleSet(on){
  b.style.background=on?'#2f7d4b':'#2b333f';
  b.style.borderColor=on?'#3fae67':'#3a4553';
  if(!on)teleSend({vx:0,vy:0,wz:0});
+}
+async function teleView(){
+ let m=document.getElementById('viewmir').textContent.indexOf('镜像')>=0;
+ try{ const r=await fetch('/control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'view',mirror:!m})}); const j=await r.json(); m=!!j.mirror; }catch(e){}
+ document.getElementById('viewmir').textContent=m?'图纸镜像':'图纸正视';
 }
 function teleVec(){
  const v=teleSpeed; let vx=0,vy=0,wz=0;
@@ -1264,6 +1275,15 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             body = {}
         action = body.get('action')
+        if action == 'view':                            # which way the field is drawn
+            VIEW['mirror'] = bool(body.get('mirror'))
+            out = json.dumps({'ok': True, 'mirror': VIEW['mirror']}).encode()
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+            return
         if REAL['host'] and action in ('drive', 'lift'):
             # Teleop from the laptop: the page cannot talk to the Pi directly, so
             # forward the command and hand the Pi's answer back.

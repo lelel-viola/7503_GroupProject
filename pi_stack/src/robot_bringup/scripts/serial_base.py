@@ -123,6 +123,10 @@ class SerialBase(Node):
         # /odom_raw stays physically correct (left strafe -> +y, CCW -> +yaw).
         self.declare_parameter('invert_vy', True)
         self.declare_parameter('invert_wz', True)
+        # Feedback side: measured on 2026-11-23, the chassis reports the same
+        # sign it was given, so /odom needs no extra flip.  Kept as a parameter
+        # in case another chassis build turns out to be wired the other way.
+        self.declare_parameter('invert_odom', True)
 
         port = self.get_parameter('port').value
         baud = int(self.get_parameter('baud').value)
@@ -140,6 +144,7 @@ class SerialBase(Node):
         self._repeat = max(1, int(self.get_parameter('repeat').value))
         self._sgn_y = -1.0 if bool(self.get_parameter('invert_vy').value) else 1.0
         self._sgn_w = -1.0 if bool(self.get_parameter('invert_wz').value) else 1.0
+        self._sgn_odom = -1.0 if bool(self.get_parameter('invert_odom').value) else 1.0
 
         self._link = SerialLink(port, baud, self.get_logger())
         self.get_logger().info(f'chassis link open on {port} at {baud} 8N1')
@@ -206,8 +211,10 @@ class SerialBase(Node):
                 vx, vy, wz = (float(v) for v in parts[1:4])
             except ValueError:
                 return
-            vy *= self._sgn_y
-            wz *= self._sgn_w
+            # The O line already speaks REP-103 (measured: a +vy command
+            # reports +vy back), so only the motor side needs the flip.
+            if self._sgn_odom < 0.0:
+                vy, wz = -vy, -wz
             if self._publish_odom_ok:
                 self._publish_odom(vx, vy, wz, now)
         elif kind == 'B':
