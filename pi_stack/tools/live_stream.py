@@ -72,6 +72,20 @@ def wheel_speeds(vx, vy, wz):
     return [vx - vy - wz * k, vx + vy + wz * k, vx + vy - wz * k, vx - vy + wz * k]
 
 
+# The real chassis mounts its mecanum pairs mirrored, so the firmware needs vy
+# and wz negated relative to the ROS twist (serial_base's invert_vy/invert_wz).
+# The WHEELS card must undo that, otherwise the rollers animate backwards while
+# the robot drives correctly.  The simulated world uses the plain matrix.
+CHASSIS_INV_Y = True
+CHASSIS_INV_W = True
+
+
+def chassis_wheels(vx, vy, wz):
+    """ROS twist -> the four wheel speeds the real firmware is commanded with."""
+    return wheel_speeds(vx, -vy if CHASSIS_INV_Y else vy,
+                        -wz if CHASSIS_INV_W else wz)
+
+
 def lidar_scan(world, n=90):
     """One /scan spin, as (rho, theta) pairs in the chassis frame, racks + walls only."""
     rb = world.robot
@@ -530,7 +544,7 @@ def real_loop(host, port):
                 ms_frame=round(dt * 1000.0, 1),
                 hw=dict(vx=round(vx, 3), vy=round(vy, 3), wz=round(wz, 3),
                         servo=round(SERVO['deg'], 1), lifted=lift.startswith('up'),
-                        wheels=[round(w, 3) for w in wheel_speeds(vx, vy, wz)]),
+                        wheels=[round(w, 3) for w in chassis_wheels(vx, vy, wz)]),
                 scan=tele.get('scan') or [],
                 cam=cam,
                 real=dict(rates=tele.get('rates') or {}, ages=tele.get('ages') or {},
@@ -550,7 +564,7 @@ def real_loop(host, port):
         rates = tele.get('rates') or {}
         extra = 'real: /odom %.0f Hz  /scan %.0f Hz  /camera %.0f Hz   wheels %s' % (
             rates.get('odom', 0), rates.get('scan', 0), rates.get('cam', 0),
-            ' '.join('%+.2f' % w for w in wheel_speeds(vx, vy, wz)))
+            ' '.join('%+.2f' % w for w in chassis_wheels(vx, vy, wz)))
         publish(real_map(pose, trail, scan_now, SERVO['deg'], extra), t_now)
         time.sleep(0.03)
 
