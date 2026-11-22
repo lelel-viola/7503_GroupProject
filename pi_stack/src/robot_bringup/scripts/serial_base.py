@@ -121,7 +121,7 @@ class SerialBase(Node):
         # so /cmd_vel keeps the REP-103 convention the game manager and the
         # simulator use, and flip the measured velocity back on the way in so
         # /odom_raw stays physically correct (left strafe -> +y, CCW -> +yaw).
-        self.declare_parameter('invert_vy', False)
+        self.declare_parameter('invert_vy', True)
         self.declare_parameter('invert_wz', True)
 
         port = self.get_parameter('port').value

@@ -50,6 +50,8 @@ STATUS = {
     'frames': 0, 'gap': None, 'gap_rack': None, 'ms_frame': 0.0,
 }
 CTRL = {'pause': False, 'abort': False}
+# Page -> simulated chassis, so the keyboard can be checked without the robot.
+TELE = {'cmd': (0.0, 0.0, 0.0), 't': -1e9, 'deadman': 0.6}
 RUNNER = {'thread': None}
 REAL = {'host': None, 'port': 8097}
 CAM = {'jpeg': None, 'n': 0}
@@ -61,7 +63,7 @@ WHEEL_R = 0.03244
 WHEEL_X, WHEEL_Y = 0.082, 0.0795
 SERVO_UP, SERVO_DOWN = -88.0, 95.0
 SERVO_RATE = 130.0                     # deg/s, roughly what the S1 horn does at 6 V
-SERVO = {'deg': SERVO_DOWN}
+SERVO = {'deg': SERVO_DOWN, 'want': False}
 LIDAR_RANGE = 3.0
 CAM_FWD, CAM_HALF_ANGLE, CAM_RANGE = 0.1086, 0.31, 0.75
 
@@ -782,6 +784,54 @@ def mission(seed, pad, order, fps, speed):
                       collisions=dict(snap['collisions']), reason=world.done_reason or '')
 
 
+def sim_teleop(fps):
+    """Drive the *simulated* chassis from the page keyboard.
+
+    Same ROS twist convention as the real robot (serial_base hands /cmd_vel to the
+    chassis already corrected), so a key that turns the real car left must turn this
+    one left too.  Kept deliberately dumb: first-order lag, mecanum mixing, no missions.
+    """
+    params = H.load_params(R.PARAMS)
+    x = float(params.get('start_x', 2.88))
+    y = float(params.get('start_y', 1.00))
+    yaw = float(params.get('start_yaw', math.pi))
+    v = [0.0, 0.0, 0.0]
+    trail = []
+    last = time.time()
+    with LOCK:
+        STATUS.update(phase='teleop', pad=None, order='SIM', seed=None, fps=fps,
+                      state='TELEOP', reason='simulated chassis, keyboard from this page')
+    while True:
+        now = time.time()
+        dt = max(1e-3, min(0.2, now - last))
+        last = now
+        cmd = TELE['cmd'] if (now - TELE['t']) < TELE['deadman'] else (0.0, 0.0, 0.0)
+        a = dt / (0.2 + dt)                       # same lag the harness uses
+        for i in range(3):
+            v[i] += a * (cmd[i] - v[i])
+        c, s = math.cos(yaw), math.sin(yaw)
+        x += (v[0] * c - v[1] * s) * dt
+        y += (v[0] * s + v[1] * c) * dt
+        yaw = (yaw + v[2] * dt + math.pi) % (2 * math.pi) - math.pi
+        if not trail or abs(trail[-1][0] - x) + abs(trail[-1][1] - y) > 0.004:
+            trail.append((x, y))
+            del trail[:-900]
+        tgt = SERVO_UP if SERVO['want'] else SERVO_DOWN
+        step_deg = SERVO_RATE * dt
+        SERVO['deg'] += max(-step_deg, min(step_deg, tgt - SERVO['deg']))
+        extra = 'sim: /odom %.0f Hz   wheels %s' % (
+            1.0 / dt, ' '.join('%+.2f' % w for w in chassis_wheels(v[0], v[1], v[2])))
+        publish(real_map((x, y, yaw), trail, [], SERVO['deg'], extra), now)
+        with LOCK:
+            STATUS.update(t=now % 1e5, hw=dict(vx=round(v[0], 3), vy=round(v[1], 3),
+                                              wz=round(v[2], 3), servo=round(SERVO['deg'], 1),
+                                              wheels=[round(w, 3) for w in
+                                                      chassis_wheels(v[0], v[1], v[2])],
+                                              lifted=bool(SERVO['want'])),
+                          carrying=None)
+        time.sleep(max(0.0, 1.0 / fps - (time.time() - now)))
+
+
 def start_mission(seed, pad, order, fps, speed):
     if RUNNER['thread'] and RUNNER['thread'].is_alive():
         return False
@@ -1024,8 +1074,8 @@ function teleVec(){
  if(teleKey['d']||teleKey['arrowright'])vy-=v;
  if(teleKey['q'])wz+=1.2;
  if(teleKey['e'])wz-=1.2;
- if(teleInvY)vy=-vy;
- if(teleInvW)wz=-wz;
+ // Only the real chassis is mirrored; the sim already speaks ROS.
+ if(isReal){ if(teleInvY)vy=-vy; if(teleInvW)wz=-wz; }
  return {vx,vy,wz};
 }
 async function teleSend(v){
@@ -1212,6 +1262,19 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(out)
             return
+        if action in ('drive', 'lift'):                # sim mode: drive the fake chassis
+            if action == 'drive':
+                TELE['cmd'] = (float(body.get('vx') or 0.0), float(body.get('vy') or 0.0),
+                               float(body.get('wz') or 0.0))
+                TELE['t'] = time.time()
+            else:
+                SERVO['want'] = str(body.get('cmd') or '').lower() == 'up'
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', '11')
+            self.end_headers()
+            self.wfile.write(b'{"ok":true}')
+            return
         if action == 'pause':
             CTRL['pause'] = True
         elif action == 'resume':
@@ -1246,6 +1309,8 @@ def main():
     ap.add_argument('--fps', type=float, default=10.0)
     ap.add_argument('--speed', type=float, default=1.0)
     ap.add_argument('--no-mission', action='store_true')
+    ap.add_argument('--sim-teleop', action='store_true',
+                    help='drive the simulated chassis from the page keyboard')
     ap.add_argument('--real', metavar='HOST[:PORT]', default=None,
                     help='show the real robot instead of the sim: HOST[:PORT] of real_feed.py')
     ap.add_argument('--pi-host', default=None, help='Pi address when --real has no host')
@@ -1273,6 +1338,9 @@ def main():
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print('stream: http://127.0.0.1:%d/  (fps %.1f, speed %.2fx, pad %.3f, order %s)'
           % (args.port, args.fps, args.speed, args.pad, args.order), flush=True)
+    if args.sim_teleop:
+        sim_teleop(args.fps)
+        return
     if args.no_mission:
         while True:
             time.sleep(3600)
