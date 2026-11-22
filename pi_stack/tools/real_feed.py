@@ -20,6 +20,7 @@ import rclpy
 from nav_msgs.msg import Odometry
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
+from geometry_msgs.msg import Twist
 from sensor_msgs.msg import CompressedImage, LaserScan
 from std_msgs.msg import String
 
@@ -33,6 +34,7 @@ STATE = {
 }
 LOCK = threading.Lock()
 POINTS = 90
+NODE = None
 
 
 class Feed(Node):
@@ -44,6 +46,30 @@ class Feed(Node):
         self.create_subscription(Odometry, '/odom_raw', self._odom_raw, 6)
         self.create_subscription(String, '/lift_state', self._lift, 10)
         self.create_subscription(String, '/qr_detected', self._qr, 10)
+        # Teleop: the laptop drives these through /drive and /lift.
+        self.cmd_pub = self.create_publisher(Twist, '/cmd_vel', 10)
+        self.lift_pub = self.create_publisher(String, '/lift_cmd', 10)
+        self.last_cmd = 0.0
+        self.create_timer(0.15, self._deadman)
+
+    def drive(self, vx, vy, wz):
+        msg = Twist()
+        msg.linear.x = float(vx)
+        msg.linear.y = float(vy)
+        msg.angular.z = float(wz)
+        self.cmd_pub.publish(msg)
+        self.last_cmd = time.time()
+
+    def lift(self, word):
+        self.lift_pub.publish(String(data=word))
+
+    def _deadman(self):
+        # The page sends a command every 120 ms while a key is held.  If the laptop
+        # sleeps, the wifi drops, or the tab is closed, stop instead of running on
+        # for ever with the last command.
+        if self.last_cmd and time.time() - self.last_cmd > 0.6:
+            self.last_cmd = 0.0
+            self.drive(0.0, 0.0, 0.0)
 
     def _cam(self, msg):
         with LOCK:
@@ -207,6 +233,36 @@ class Handler(BaseHTTPRequestHandler):
             return
         self.send_error(404)
 
+    def do_POST(self):
+        path = self.path.split('?')[0]
+        n = int(self.headers.get('Content-Length') or 0)
+        try:
+            body = json.loads(self.rfile.read(n) or b'{}')
+        except ValueError:
+            self.send_error(400, 'bad json')
+            return
+        reply = {'ok': False}
+        if path == '/drive':
+            NODE.drive(body.get('vx', 0.0), body.get('vy', 0.0), body.get('wz', 0.0))
+            reply = {'ok': True, 'vx': body.get('vx', 0.0), 'vy': body.get('vy', 0.0),
+                     'wz': body.get('wz', 0.0)}
+        elif path == '/lift':
+            word = str(body.get('cmd', '')).strip().lower()
+            if word in ('up', 'down'):
+                NODE.lift(word)
+                reply = {'ok': True, 'cmd': word}
+            else:
+                reply = {'ok': False, 'reason': "cmd must be 'up' or 'down'"}
+        else:
+            self.send_error(404)
+            return
+        data = json.dumps(reply).encode()
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
 
 def main():
     ap = argparse.ArgumentParser()
@@ -214,8 +270,10 @@ def main():
     ap.add_argument('--host', default='0.0.0.0')
     args = ap.parse_args()
 
+    global NODE
     rclpy.init()
     node = Feed()
+    NODE = node
     executor = SingleThreadedExecutor()
     executor.add_node(node)
     threading.Thread(target=executor.spin, daemon=True).start()

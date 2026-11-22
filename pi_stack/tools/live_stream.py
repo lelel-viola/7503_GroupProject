@@ -433,6 +433,24 @@ def real_map(pose, trail, scan, servo, extra=''):
     return out
 
 
+def real_post(action, body):
+    """Forward one teleop command to the Pi and return its JSON answer."""
+    import urllib.request
+    base = 'http://%s:%d' % (REAL['host'], REAL['port'])
+    if action == 'drive':
+        url, payload = base + '/drive', {'vx': body.get('vx', 0.0),
+                                         'vy': body.get('vy', 0.0),
+                                         'wz': body.get('wz', 0.0)}
+    else:
+        url, payload = base + '/lift', {'cmd': body.get('cmd', '')}
+    try:
+        req = urllib.request.Request(url, data=json.dumps(payload).encode(),
+                                     headers={'Content-Type': 'application/json'})
+        return urllib.request.urlopen(req, timeout=2).read()
+    except Exception as exc:                      # noqa: BLE001 - report, never crash the page
+        return json.dumps({'ok': False, 'reason': str(exc)}).encode()
+
+
 def cam_pump(base):
     """Pull the Pi camera as fast as it can give it, independent of the map render."""
     import urllib.request
@@ -804,6 +822,19 @@ PAGE = """<!doctype html><meta charset=utf-8><title>DASE7503 live</title>
 <main>
  <img id=feed src="/stream.mjpg">
  <aside>
+  <div class=card><h2>teleop · this laptop's keyboard</h2>
+   <div class=hwrow>
+    <button id=teletog onclick="teleSet(!teleOn)"
+            style="background:#2b333f;border:1px solid #3a4553;color:#dfe3ea;padding:7px 12px;border-radius:6px;font:600 13px segoe ui;cursor:pointer">TELEOP 关</button>
+    <select id=telespd style="background:#20262f;color:#dfe3ea;border:1px solid #3a4553;border-radius:6px;padding:6px">
+     <option value=0.06>慢 0.06</option>
+     <option value=0.10 selected>中 0.10</option>
+     <option value=0.15>快 0.15</option>
+    </select>
+   </div>
+   <div class=lbl style="margin-top:6px">T 开关 · W/S 前后 · A/D 横移 · Q/E 转 · R/F 升/降 · 空格急停</div>
+   <div class=big id=telecmd style="font-size:12px;margin-top:4px">v 0.00 / 0.00 · ω 0.00</div>
+  </div>
   <div class=card><h2>wheels · /cmd_vel → mecanum</h2>
    <div class=hwrow>
     <svg width=150 height=150 viewBox="0 0 150 150" id=wheels></svg>
@@ -937,6 +968,58 @@ function paintCam(){
  qrText.textContent=`${cam.text}  ${cam.dist.toFixed(2)} m  bearing ${(cam.bearing*57.3).toFixed(0)}°`;
 }
 async function act(body){await fetch('/control',{method:'POST',body:JSON.stringify(body)})}
+// ---------- teleop: this laptop's keyboard drives the robot through the page
+const teleKey={};
+let teleOn=false, teleSpeed=0.10, teleAt=0;
+const teleBox=document.getElementById('telecmd');
+function teleSet(on){
+ teleOn=on;
+ const b=document.getElementById('teletog');
+ b.textContent=on?'TELEOP 开':'TELEOP 关';
+ b.style.background=on?'#2f7d4b':'#2b333f';
+ b.style.borderColor=on?'#3fae67':'#3a4553';
+ if(!on)teleSend({vx:0,vy:0,wz:0});
+}
+function teleVec(){
+ const v=teleSpeed; let vx=0,vy=0,wz=0;
+ if(teleKey['w']||teleKey['arrowup'])vx+=v;
+ if(teleKey['s']||teleKey['arrowdown'])vx-=v;
+ if(teleKey['a']||teleKey['arrowleft'])vy+=v;
+ if(teleKey['d']||teleKey['arrowright'])vy-=v;
+ if(teleKey['q'])wz+=1.2;
+ if(teleKey['e'])wz-=1.2;
+ return {vx,vy,wz};
+}
+async function teleSend(v){
+ try{await fetch('/control',{method:'POST',body:JSON.stringify(
+       {action:'drive',vx:v.vx,vy:v.vy,wz:v.wz})})}catch(e){}
+ teleBox.textContent='v '+v.vx.toFixed(2)+' / '+v.vy.toFixed(2)+' · ω '+v.wz.toFixed(2);
+}
+async function teleLift(word){
+ try{await fetch('/control',{method:'POST',body:JSON.stringify({action:'lift',cmd:word})})}catch(e){}
+ teleBox.textContent='lift '+word;
+}
+setInterval(()=>{
+ if(!teleOn)return;
+ const now=performance.now(); if(now-teleAt<110)return; teleAt=now;
+ teleSend(teleVec());
+},90);
+addEventListener('keydown',e=>{
+ const k=e.key.toLowerCase();
+ if(k==='t'){teleSet(!teleOn);e.preventDefault();return}
+ if(!teleOn)return;
+ if(['w','a','s','d','q','e','r','f','arrowup','arrowdown','arrowleft','arrowright',' '].includes(k)){
+  e.preventDefault();
+ }
+ if(k==='r'&&!teleKey['r'])teleLift('up');
+ if(k==='f'&&!teleKey['f'])teleLift('down');
+ if(k===' '){Object.keys(teleKey).forEach(x=>teleKey[x]=false);teleSend({vx:0,vy:0,wz:0});return}
+ teleKey[k]=true;
+});
+addEventListener('keyup',e=>{teleKey[e.key.toLowerCase()]=false});
+addEventListener('blur',()=>{Object.keys(teleKey).forEach(x=>teleKey[x]=false);
+ if(teleOn)teleSend({vx:0,vy:0,wz:0})});
+document.getElementById('telespd').onchange=e=>{teleSpeed=+e.target.value};
 function restart(){act({action:'restart',pad:+padin.value,order:orderin.value,
                         speed:+speedin.value})}
 async function tick(){
@@ -1073,6 +1156,16 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             body = {}
         action = body.get('action')
+        if REAL['host'] and action in ('drive', 'lift'):
+            # Teleop from the laptop: the page cannot talk to the Pi directly, so
+            # forward the command and hand the Pi's answer back.
+            out = real_post(action, body)
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+            return
         if REAL['host']:                                # the robot runs it, not this page
             out = b'{"ok":false,"reason":"real mode: drive the robot, not the sim"}'
             self.send_response(200)
