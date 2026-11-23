@@ -35,8 +35,8 @@ LIMIT = 180.0
 
 BASE = H.load_params(PARAMS)
 LOAD_NODE = lambda: H.load_node_module(NODE, PKG)              # noqa: E731
-TRUE = {'A': (1.119, 1.481), 'B': (1.817, 0.634),
-                'C': (1.314, 0.305), 'D': (1.922, 1.632)}
+TRUE = {'A': (1.119, 0.519), 'B': (1.817, 1.366),
+                'C': (1.314, 1.695), 'D': (1.922, 0.368)}
 
 RESULTS = []
 

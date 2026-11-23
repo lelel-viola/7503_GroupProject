@@ -27,8 +27,8 @@ sys.path.insert(0, os.path.join(PI_STACK, 'tests'))
 import sim_harness as H  # noqa: E402
 
 PARAMS = os.path.join(H.GM_SRC, 'config', 'game_params.yaml')
-TRUE = {'A': (1.119, 1.481), 'B': (1.817, 0.634),
-                'C': (1.314, 0.305), 'D': (1.922, 1.632)}
+TRUE = {'A': (1.119, 0.519), 'B': (1.817, 1.366),
+                'C': (1.314, 1.695), 'D': (1.922, 0.368)}
 
 SCENARIOS = {
     'nominal': dict(seed=1),

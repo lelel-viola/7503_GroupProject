@@ -36,8 +36,8 @@ def main():
                                        'game_params.yaml'))
     params['rack_order'] = args.order
     H.ROUTE_LOG.clear()
-    racks = {'A': (1.119, 1.481), 'B': (1.817, 0.634),
-                'C': (1.314, 0.305), 'D': (1.922, 1.632)}
+    racks = {'A': (1.119, 0.519), 'B': (1.817, 1.366),
+                'C': (1.314, 1.695), 'D': (1.922, 0.368)}
     world, gm = H.run_game(loader, params, racks, seed=args.seed)
     legs = list(H.ROUTE_LOG)
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)

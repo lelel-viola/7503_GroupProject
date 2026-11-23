@@ -47,10 +47,10 @@ FOOTPRINT = FOOT_HX                        # kept for older callers that want on
 # dimension -- its 350 mm body sits 130 mm off the y = 0 edge, so its centre is at
 # 130 + 175 = 305 mm, not the 331 mm the blob's outline inflated it to.
 RACK_CENTRES = {
-    'A': (1.119, 1.481),
-    'B': (1.817, 0.634),
-    'C': (1.314, 0.305),
-    'D': (1.922, 1.632),
+    'A': (1.119, 0.519),
+    'B': (1.817, 1.366),
+    'C': (1.314, 1.695),
+    'D': (1.922, 0.368),
 }
 RACK_DEPTH = 0.14        # x extent (the QR face is on the +x side, towards START)
 RACK_WIDTH = 0.35        # y extent, legs included

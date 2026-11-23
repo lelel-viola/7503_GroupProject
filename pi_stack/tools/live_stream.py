@@ -197,13 +197,13 @@ RACK_LEG_DX, RACK_LEG_DY = 0.055, 0.151   # leg centres inside the 0.14 x 0.35 f
 WHEEL_LX, WHEEL_LY = 0.082, 0.0795
 WHEEL_R, WHEEL_W = 0.0325, 0.035
 PLATE_HX, PLATE_HY = 0.100, 0.069          # base plate 200 x 138 mm, half sizes
-COURSE_RACKS = {'A': (1.119, 1.481), 'B': (1.817, 0.634),
-                'C': (1.314, 0.305), 'D': (1.922, 1.632)}
+COURSE_RACKS = {'A': (1.119, 0.519), 'B': (1.817, 1.366),
+                'C': (1.314, 1.695), 'D': (1.922, 0.368)}
 # The posts are on the floor as the operator sees them on the bench:
 # START at the top-left corner of the blue mat, END at the bottom-left corner
 # of the green destination mat (top = low x, left = high y in this projection).
-START_POST = (2.46, 1.36)
-END_POST = (0.76, 1.66)
+START_POST = (2.46, 0.64)
+END_POST = (0.76, 0.34)
 
 
 FIELD_W = R.PANEL_X
@@ -249,9 +249,12 @@ def _sorted_draw(d):
     return d
 
 def mx(y):
-    """field y -> pixel x. The map is drawn the way the operator stands: the destination
-    is at the top, the start mat at the bottom, so field x runs down the page."""
-    return MAP_PAD + (H.FIELD[1] - y) * MAP_S
+    """field y -> pixel x. The plan is drawn the way the operator stands at the start:
+    destination at the top, start mat at the bottom, so field x runs down the page and
+    field +y runs to the right.  The rack coordinates were re-measured against the room
+    (the handout is a mirror of it), which is why this is plain +y and the picture still
+    looks exactly like the sheet."""
+    return MAP_PAD + y * MAP_S
 
 
 def my(x):
@@ -872,7 +875,7 @@ def sim_teleop(fps):
         # does in the room; only this demo loop is affected, the mission path
         # (fake_base + game_manager) keeps plain ROS signs.
         if not homing:
-            cmd = (cmd[0], -cmd[1], -cmd[2])
+            pass  # the picture is a true top view now: plain ROS signs read correctly
         a = dt / (0.2 + dt)                       # same lag the harness uses
         for i in range(3):
             v[i] += a * (cmd[i] - v[i])

@@ -70,12 +70,12 @@ game_manager:
     # The START / END plates are standing posts, not paint: every route has to
     # plan around them, or the robot drives through them on the way to a rack.
     start_qr_x: 2.4600
-    start_qr_y: 1.3600
+    start_qr_y: 0.6400
     end_qr_x: 0.7600
-    end_qr_y: 1.6600
+    end_qr_y: 0.3400
     # Fixed stand-off that faces the END plate once the last rack is down.
     end_pad_x: 1.1600
-    end_pad_y: 1.6600
+    end_pad_y: 0.3400
     end_pad_yaw: 3.1416
     rack_scan_strafe: 0.16       # m: lateral sweep when the front plate is out of view
     rack_scan_sweep_w: 0.0       # rad/s: sweep +-0.5 rad if the QR is not in view (0 = off)
@@ -86,42 +86,42 @@ game_manager:
     spin_tol: 0.05               # rad: stop a spin this close to the target heading
 
     # One drop pose per delivery (robot centre = rack centre), in delivery order.
-    destination_points: "0.420,0.535,3.1416; 0.670,0.535,3.1416; 0.420,1.300,3.1416; 0.670,1.300,3.1416"
+    destination_points: "0.420,1.465,3.1416; 0.670,1.465,3.1416; 0.420,0.700,3.1416; 0.670,0.700,3.1416"
 
     # Nominal rack centres (fallback for docking) and Nav2 approach poses.
     rack_a_cx: 1.1190
-    rack_a_cy: 1.4810
+    rack_a_cy: 0.5190
     rack_a_x: 1.7220
-    rack_a_y: 1.3490
+    rack_a_y: 0.6510
     rack_a_yaw: 3.1416
     # rear dock: pad behind the rack where the 180 deg spin is clear
     rack_a_rear_x: 0.6450
-    rack_a_rear_y: 1.4810
+    rack_a_rear_y: 0.5190
     rack_a_rear_yaw: 0.0000
     rack_b_cx: 1.8170
-    rack_b_cy: 0.6340
+    rack_b_cy: 1.3660
     rack_b_x: 2.5200
-    rack_b_y: 0.6340
+    rack_b_y: 1.3660
     rack_b_yaw: 3.1416
     # rear dock: pad behind the rack where the 180 deg spin is clear
     rack_b_rear_x: 1.3430
-    rack_b_rear_y: 0.7540
+    rack_b_rear_y: 1.2460
     rack_b_rear_yaw: 0.0000
     rack_c_cx: 1.3140
-    rack_c_cy: 0.3050
+    rack_c_cy: 1.6950
     rack_c_x: 2.0170
-    rack_c_y: 0.3050
+    rack_c_y: 1.6950
     rack_c_yaw: 3.1416
     # rear dock: pad behind the rack where the 180 deg spin is clear
     rack_c_rear_x: 0.8400
-    rack_c_rear_y: 0.3050
+    rack_c_rear_y: 1.6950
     rack_c_rear_yaw: 0.0000
     rack_d_cx: 1.9220
-    rack_d_cy: 1.6320
+    rack_d_cy: 0.3680
     rack_d_x: 2.6250
-    rack_d_y: 1.6320
+    rack_d_y: 0.3680
     rack_d_yaw: 3.1416
     # rear dock: pad behind the rack where the 180 deg spin is clear
     rack_d_rear_x: 1.4480
-    rack_d_rear_y: 1.6320
+    rack_d_rear_y: 0.3680
     rack_d_rear_yaw: 0.0000
