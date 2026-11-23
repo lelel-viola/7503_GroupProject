@@ -40,6 +40,7 @@ from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
+from rcl_interfaces.msg import SetParametersResult
 from std_msgs.msg import String
 
 
@@ -121,6 +122,7 @@ class SerialBase(Node):
         # so /cmd_vel keeps the REP-103 convention the game manager and the
         # simulator use, and flip the measured velocity back on the way in so
         # /odom_raw stays physically correct (left strafe -> +y, CCW -> +yaw).
+        self.declare_parameter('invert_vx', True)
         self.declare_parameter('invert_vy', True)
         self.declare_parameter('invert_wz', True)
         # Feedback side: measured on 2026-11-23, the chassis reports the same
@@ -142,9 +144,11 @@ class SerialBase(Node):
             'down': int(self.get_parameter('s1_down').value),
         }
         self._repeat = max(1, int(self.get_parameter('repeat').value))
-        self._sgn_y = -1.0 if bool(self.get_parameter('invert_vy').value) else 1.0
-        self._sgn_w = -1.0 if bool(self.get_parameter('invert_wz').value) else 1.0
-        self._sgn_odom = -1.0 if bool(self.get_parameter('invert_odom').value) else 1.0
+        self._read_signs()
+        self.add_on_set_parameters_callback(self._on_param)
+        self.get_logger().info(
+            'signs: vx %+d  vy %+d  wz %+d  odom %+d' % (
+                int(self._sgn_x), int(self._sgn_y), int(self._sgn_w), int(self._sgn_odom)))
 
         self._link = SerialLink(port, baud, self.get_logger())
         self.get_logger().info(f'chassis link open on {port} at {baud} 8N1')
@@ -165,9 +169,38 @@ class SerialBase(Node):
         self.create_timer(1.0 / rate, self._tick)
         self.create_timer(5.0, self._watchdog)
 
+    # ------------------------------------------------------------------ signs
+    def _read_signs(self):
+        """Motor polarity differs board to board; keep every axis switchable.
+
+        invert_* flips what we send, invert_odom flips what we report back.
+        """
+        self._sgn_x = -1.0 if bool(self.get_parameter('invert_vx').value) else 1.0
+        self._sgn_y = -1.0 if bool(self.get_parameter('invert_vy').value) else 1.0
+        self._sgn_w = -1.0 if bool(self.get_parameter('invert_wz').value) else 1.0
+        self._sgn_odom = -1.0 if bool(self.get_parameter('invert_odom').value) else 1.0
+
+    def _on_param(self, params):
+        # the callback runs before the value is committed, so take the new value
+        # from the request instead of reading it back off the node
+        for p in params:
+            if p.name == 'invert_vx':
+                self._sgn_x = -1.0 if bool(p.value) else 1.0
+            elif p.name == 'invert_vy':
+                self._sgn_y = -1.0 if bool(p.value) else 1.0
+            elif p.name == 'invert_wz':
+                self._sgn_w = -1.0 if bool(p.value) else 1.0
+            elif p.name == 'invert_odom':
+                self._sgn_odom = -1.0 if bool(p.value) else 1.0
+        self.get_logger().info(
+            'signs now vx %+d vy %+d wz %+d odom %+d' % (
+                int(self._sgn_x), int(self._sgn_y),
+                int(self._sgn_w), int(self._sgn_odom)))
+        return SetParametersResult(successful=True)
+
     # ---------------------------------------------------------------- inputs
     def _on_cmd(self, msg):
-        self._vx = float(msg.linear.x)
+        self._vx = self._sgn_x * float(msg.linear.x)
         # chassis convention -> firmware convention (see invert_vy/invert_wz)
         self._vy = self._sgn_y * float(msg.linear.y)
         self._wz = self._sgn_w * float(msg.angular.z)
@@ -211,10 +244,10 @@ class SerialBase(Node):
                 vx, vy, wz = (float(v) for v in parts[1:4])
             except ValueError:
                 return
-            # The O line already speaks REP-103 (measured: a +vy command
-            # reports +vy back), so only the motor side needs the flip.
+            # The chassis reports back exactly what it was sent, so a flipped
+            # motor axis has to be un-flipped here too or the map mirrors it.
             if self._sgn_odom < 0.0:
-                vy, wz = -vy, -wz
+                vx, vy, wz = -vx, -vy, -wz
             if self._publish_odom_ok:
                 self._publish_odom(vx, vy, wz, now)
         elif kind == 'B':

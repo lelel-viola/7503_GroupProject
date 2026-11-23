@@ -492,12 +492,16 @@ def real_post(action, body):
         url, payload = base + '/home', {}
     elif action == 'mission':
         url, payload = base + '/mission', {}
+    elif action == 'axis':
+        url, payload = base + '/axis', {'name': body.get('name', ''),
+                                        'on': bool(body.get('on'))}
     else:
         url, payload = base + '/lift', {'cmd': body.get('cmd', '')}
     try:
         req = urllib.request.Request(url, data=json.dumps(payload).encode(),
                                      headers={'Content-Type': 'application/json'})
-        return urllib.request.urlopen(req, timeout=2).read()
+        # switching a parameter goes through the ros2 daemon and is slow
+        return urllib.request.urlopen(req, timeout=30 if action == 'axis' else 2).read()
     except Exception as exc:                      # noqa: BLE001 - report, never crash the page
         return json.dumps({'ok': False, 'reason': str(exc)}).encode()
 
@@ -974,10 +978,14 @@ PAGE = """<!doctype html><meta charset=utf-8><title>DASE7503 live</title>
    </div>
    <div class=lbl style="margin-top:6px">T 开关 · W/S 前后 · A/D 横移 · Q/E 转 · R/F 升/降 · 空格急停</div>
    <div class=hwrow style="margin-top:6px">
+    <button id=invx onclick="teleFlip('x')"
+            style="background:#2b333f;border:1px solid #3a4553;color:#dfe3ea;padding:5px 9px;border-radius:6px;font:600 12px segoe ui;cursor:pointer">前后 正</button>
     <button id=invy onclick="teleFlip('y')"
             style="background:#2b333f;border:1px solid #3a4553;color:#dfe3ea;padding:5px 9px;border-radius:6px;font:600 12px segoe ui;cursor:pointer">横移 正</button>
     <button id=invw onclick="teleFlip('w')"
             style="background:#2b333f;border:1px solid #3a4553;color:#dfe3ea;padding:5px 9px;border-radius:6px;font:600 12px segoe ui;cursor:pointer">转向 正</button>
+    <button id=invodom onclick="teleFlip('o')"
+            style="background:#2b333f;border:1px solid #3a4553;color:#dfe3ea;padding:5px 9px;border-radius:6px;font:600 12px segoe ui;cursor:pointer">图上 正</button>
    </div>      <div class=hwrow style="margin-top:6px">
     <button id=homebtn onclick="teleHome()"
             style="background:#2b333f;border:1px solid #3a4553;color:#dfe3ea;padding:5px 9px;border-radius:6px;font:600 12px segoe ui;cursor:pointer">回起点</button>
@@ -1129,20 +1137,43 @@ async function act(body){await fetch('/control',{method:'POST',body:JSON.stringi
 // ---------- teleop: this laptop's keyboard drives the robot through the page
 const teleKey={};
 let teleOn=false, teleSpeed=0.25, teleAt=0;
+let teleInvX=localStorage.getItem('teleInvX2')==='1';
 let teleInvY=localStorage.getItem('teleInvY2')==='1';
 let teleInvW=localStorage.getItem('teleInvW2')==='1';
+let teleInvO=localStorage.getItem('teleInvO2')!=='0';
 const teleBox=document.getElementById('telecmd');
+const TELE_AXIS={x:'invert_vx', y:'invert_vy', w:'invert_wz', o:'invert_odom'};
 function teleInvPaint(){
- const by=document.getElementById('invy'), bw=document.getElementById('invw');
+ const bx=document.getElementById('invx'), by=document.getElementById('invy'), bw=document.getElementById('invw');
+ bx.textContent='前后 '+(teleInvX?'反':'正');
  by.textContent='横移 '+(teleInvY?'反':'正');
  bw.textContent='转向 '+(teleInvW?'反':'正');
+ const bo=document.getElementById('invodom');
+ bo.textContent='图上 '+(teleInvO?'反':'正');
+ bo.style.background=teleInvO?'#4a3a12':'#2b333f';
+ bx.style.background=teleInvX?'#4a3a12':'#2b333f';
  by.style.background=teleInvY?'#4a3a12':'#2b333f';
  bw.style.background=teleInvW?'#4a3a12':'#2b333f';
 }
+// the sign lives in serial_base, so the mission path gets the same correction
+async function teleAxisSend(k){
+ const on={x:teleInvX,y:teleInvY,w:teleInvW,o:teleInvO}[k];
+ try{
+  const r=await fetch('/control',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({action:'axis',name:TELE_AXIS[k],on:on})});
+  const j=await r.json();
+  document.getElementById('telecmd').textContent=TELE_AXIS[k]+' -> '+JSON.stringify(j);
+ }catch(e){
+  document.getElementById('telecmd').textContent='axis failed: '+e;
+ }
+}
 function teleFlip(k){
- if(k==='y'){teleInvY=!teleInvY;localStorage.setItem('teleInvY2',teleInvY?'1':'0');}
+ if(k==='o'){teleInvO=!teleInvO;localStorage.setItem('teleInvO2',teleInvO?'1':'0');}
+ else if(k==='x'){teleInvX=!teleInvX;localStorage.setItem('teleInvX2',teleInvX?'1':'0');}
+ else if(k==='y'){teleInvY=!teleInvY;localStorage.setItem('teleInvY2',teleInvY?'1':'0');}
  else {teleInvW=!teleInvW;localStorage.setItem('teleInvW2',teleInvW?'1':'0');}
  teleInvPaint();
+ teleAxisSend(k);
  if(teleOn)teleSend(teleVec());
 }
 teleInvPaint();
@@ -1162,7 +1193,7 @@ function teleVec(){
  if(teleKey['d']||teleKey['arrowright'])vy-=v;
  if(teleKey['q'])wz+=1.2;
  if(teleKey['e'])wz-=1.2;
- if(teleInvY)vy=-vy; if(teleInvW)wz=-wz;
+ // signs live in serial_base (invert_vx/vy/wz) so the mission gets them too
  return {vx,vy,wz};
 }
 let camOn=false, camlive=false;
@@ -1375,7 +1406,7 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(out)
             return
-        if REAL['host'] and action in ('drive', 'lift', 'home', 'mission'):
+        if REAL['host'] and action in ('drive', 'lift', 'home', 'mission', 'axis'):
             # Teleop from the laptop: the page cannot talk to the Pi directly, so
             # forward the command and hand the Pi's answer back.
             out = real_post(action, body)

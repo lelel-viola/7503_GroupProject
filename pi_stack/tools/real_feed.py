@@ -363,6 +363,31 @@ class Handler(BaseHTTPRequestHandler):
             tyaw = float(body.get('yaw', HOME_POSE[2]))
             NODE.home_to(tx, ty, tyaw)
             reply = {'ok': True, 'x': tx, 'y': ty, 'yaw': tyaw}
+        elif path == '/axis':
+            # The motor polarity is a parameter of serial_base, not of the page,
+            # so flipping it here also fixes the mission's own commands.
+            name = str(body.get('name', '')).strip()
+            on = bool(body.get('on'))
+            if name not in ('invert_vx', 'invert_vy', 'invert_wz', 'invert_odom'):
+                reply = {'ok': False, 'reason': 'unknown axis %r' % name}
+            else:
+                import subprocess
+                # the ros2 CLI talks to a daemon that may still hold a stale node
+                # list, so give it a couple of tries before believing it
+                said = ''
+                ok = False
+                for attempt in range(4):
+                    out = subprocess.run(
+                        ['ros2', 'param', 'set', '/serial_base', name,
+                         'true' if on else 'false'],
+                        capture_output=True, text=True, timeout=15)
+                    said = (out.stdout + out.stderr).strip()[:200]
+                    ok = out.returncode == 0
+                    if ok:
+                        break
+                    time.sleep(0.8)
+                reply = {'ok': ok, 'name': name, 'on': on, 'tries': attempt + 1,
+                         'said': said}
         elif path == '/lift':
             word = str(body.get('cmd', '')).strip().lower()
             if word in ('up', 'down'):
