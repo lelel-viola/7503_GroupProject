@@ -1004,7 +1004,12 @@ PAGE = """<!doctype html><meta charset=utf-8><title>DASE7503 live</title>
    <svg width=280 height=168 viewBox="0 0 280 200" id=lidar></svg>
   </div>
   <div class=card><h2>camera · /camera/image_raw</h2>
-   <img id=camimg src="/camstream.mjpg" alt="real camera">
+   <div class=hwrow style="margin-bottom:4px">
+    <button id=cambtn onclick="teleCam()"
+            style="background:#2b333f;border:1px solid #3a4553;color:#dfe3ea;padding:5px 9px;border-radius:6px;font:600 12px segoe ui;cursor:pointer">视频 关</button>
+    <span class=lbl style="margin-left:6px" id=camhint>关闭以省电</span>
+   </div>
+   <img id=camimg alt="real camera" style="display:none">
    <svg width=280 height=90 viewBox="0 0 280 90" id=cam style="margin-top:6px"></svg>
    <div class=big id=qr style="font-size:13px">no plate in view</div>
   </div>
@@ -1154,12 +1159,29 @@ function teleVec(){
  if(teleInvY)vy=-vy; if(teleInvW)wz=-wz;
  return {vx,vy,wz};
 }
+let camOn=false, camlive=false;
+function camPaint(isReal){
+ const img=document.getElementById('camimg');
+ const b=document.getElementById('cambtn');
+ const hint=document.getElementById('camhint');
+ const real=(typeof isReal==='boolean')?isReal:camlive;
+ camlive=real;
+ if(!real){img.removeAttribute('src');img.style.display='none';
+  if(b)b.style.display='none';if(hint)hint.textContent='仿真模式无相机';return}
+ if(b)b.style.display='';
+ if(camOn){img.src='/camstream.mjpg';img.style.display='block';
+  if(b)b.textContent='视频 开';if(hint)hint.textContent='推流中（会增加 CPU）'}
+ else{img.removeAttribute('src');img.style.display='none';
+  if(b)b.textContent='视频 关';if(hint)hint.textContent='关闭以省电'}
+}
+function teleCam(){camOn=!camOn;camPaint()}
 async function teleSend(v){
  try{await fetch('/control',{method:'POST',body:JSON.stringify(
        {action:'drive',vx:v.vx,vy:v.vy,wz:v.wz})})}catch(e){}
  teleBox.textContent='v '+v.vx.toFixed(2)+' / '+v.vy.toFixed(2)+' · ω '+v.wz.toFixed(2);
 }
 async function teleMission(){
+ if(camOn){camOn=false;camPaint()}          // video costs CPU; a mission needs the power headroom
  try{const r=await fetch('/control',{method:'POST',body:JSON.stringify({action:'mission'})});
      const j=await r.json();
      teleBox.textContent=j.ok?'整场启动…约 40 s 后开跑':'启动失败';
@@ -1205,7 +1227,7 @@ async function tick(){
  for(const id of ['s_score','s_racks','s_carry','s_col','s_gap','s_pad'])
   document.getElementById(id).style.display = isReal?'none':'';
  document.getElementById('controls').style.display = isReal?'none':'';
- document.getElementById('camimg').style.display = isReal?'block':'none';
+ camPaint(isReal);
  document.getElementById('cam').style.display = isReal?'none':'';
  const rh=document.getElementById('realhdr');
  if(isReal){const r=(s.real&&s.real.rates)||{}; const a=(s.real&&s.real.ages)||{};
