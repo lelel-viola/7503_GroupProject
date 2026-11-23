@@ -55,6 +55,9 @@ TELE = {'cmd': (0.0, 0.0, 0.0), 't': -1e9, 'deadman': 0.6}
 RUNNER = {'thread': None}
 REAL = {'host': None, 'port': 8097}
 CAM = {'jpeg': None, 'n': 0}
+# False = nobody is watching: do not pull /cam.jpg from the Pi at all.  Each pull
+# costs a JPEG encode on the Pi, which is the single biggest CPU load on the 5 V rail.
+CAM_WANT = {'on': False}
 
 # ---------------------------------------------------------------- hardware model
 # Numbers straight out of the CAR CAD / lift_bridge: 64.88 mm mecanum wheels, wheel
@@ -503,6 +506,9 @@ def cam_pump(base):
     """Pull the Pi camera as fast as it can give it, independent of the map render."""
     import urllib.request
     while True:
+        if not CAM_WANT['on']:
+            time.sleep(0.25)
+            continue
         try:
             jpeg = urllib.request.urlopen(base + '/cam.jpg', timeout=3).read()
         except Exception:
@@ -1174,14 +1180,17 @@ function camPaint(isReal){
  else{img.removeAttribute('src');img.style.display='none';
   if(b)b.textContent='视频 关';if(hint)hint.textContent='关闭以省电'}
 }
-function teleCam(){camOn=!camOn;camPaint()}
+function teleCam(){camOn=!camOn;camPaint();camTell()}
+function camTell(){
+ fetch('/control',{method:'POST',body:JSON.stringify({action:'cam',on:camOn})}).catch(()=>{});
+}
 async function teleSend(v){
  try{await fetch('/control',{method:'POST',body:JSON.stringify(
        {action:'drive',vx:v.vx,vy:v.vy,wz:v.wz})})}catch(e){}
  teleBox.textContent='v '+v.vx.toFixed(2)+' / '+v.vy.toFixed(2)+' · ω '+v.wz.toFixed(2);
 }
 async function teleMission(){
- if(camOn){camOn=false;camPaint()}          // video costs CPU; a mission needs the power headroom
+ if(camOn){camOn=false;camPaint();camTell()}   // video costs CPU; a mission needs the power headroom
  try{const r=await fetch('/control',{method:'POST',body:JSON.stringify({action:'mission'})});
      const j=await r.json();
      teleBox.textContent=j.ok?'整场启动…约 40 s 后开跑':'启动失败';
@@ -1354,6 +1363,18 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             body = {}
         action = body.get('action')
+        if action == 'cam':                         # page toggles the camera stream
+            CAM_WANT['on'] = bool(body.get('on'))
+            if not CAM_WANT['on']:
+                with LOCK:
+                    CAM['jpeg'] = None
+            out = json.dumps({'ok': True, 'cam': CAM_WANT['on']}).encode()
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+            return
         if REAL['host'] and action in ('drive', 'lift', 'home', 'mission'):
             # Teleop from the laptop: the page cannot talk to the Pi directly, so
             # forward the command and hand the Pi's answer back.
