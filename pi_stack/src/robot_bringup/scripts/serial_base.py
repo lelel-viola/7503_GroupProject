@@ -34,6 +34,7 @@ import math
 import os
 import select
 import termios
+import time
 
 import rclpy
 from geometry_msgs.msg import Twist
@@ -115,25 +116,34 @@ class SerialBase(Node):
         self.declare_parameter('s1_up', -88)
         self.declare_parameter('s1_down', 95)
         self.declare_parameter('repeat', 3)
-        # The wheels are mounted mirrored relative to the textbook matrix in
-        # car_motion.c: a positive vy there drives the robot to its right and a
-        # positive wz turns it clockwise, while vx is wired the normal way.  So
-        # the firmware frame is (x, -y, -w) of the REP-103 frame the game manager
-        # and the simulator use.
+        # The chassis is bolted together so that its idea of "forward" is 180 deg
+        # from the way the robot is actually pointed: drive it +x and it walks
+        # away from the camera.  A 180 deg yaw offset flips x and y but leaves
+        # the sign of w alone, which is exactly the trio below.
         #
-        # x is the one axis that needs no flip, and that is not a guess: the
-        # 4/4 mission of 2026-11-23 docked with all four racks while
-        # strafe_servo (motion.py:132) commanded +linear.x to close the last
-        # 0.30 m to the QR plate, so +vx physically drives the robot towards
-        # whatever the camera is looking at.
-        self.declare_parameter('invert_vx', False)
+        # x: measured 2026-11-24 with a box 0.45 m in front of the camera -- with
+        #    no flip a W press walked away from it; flipped, +x is where the
+        #    camera looks, which is also what game_manager assumes
+        #    (camera_forward = +0.1086, strafe_servo commanding +x to close on
+        #    the QR plate).
+        # y: measured 2026-11-23, +y has to strafe left.
+        # w: no flip.  The wz term used to come out mirrored because
+        #    chassis_firmware handed its setpoints over as FL, FR, RL, RR while
+        #    the motors are wired FL, RL, FR, RR -- fixed in car_motion.c on
+        #    2026-11-24 (that is also why the robot used to spin its wheels
+        #    without turning).
+        self.declare_parameter('invert_vx', True)
         self.declare_parameter('invert_vy', True)
-        self.declare_parameter('invert_wz', True)
+        self.declare_parameter('invert_wz', False)
         # Feedback side: the chassis echoes back the very numbers it was sent, so
         # /odom gets the same per-axis flip as the command (see _on_line).  This
         # flag is an extra uniform flip on top, for a board that reports in a
         # different frame than it accepts.
         self.declare_parameter('invert_odom', False)
+        # Command slew limits (units per second).  Big enough to feel immediate,
+        # small enough that the four motors come up together.
+        self.declare_parameter('slew_v', 0.8)
+        self.declare_parameter('slew_w', 4.0)
 
         port = self.get_parameter('port').value
         baud = int(self.get_parameter('baud').value)
@@ -164,6 +174,7 @@ class SerialBase(Node):
         self.create_subscription(String, '/lift_cmd', self._on_lift, 10)
 
         self._vx = self._vy = self._wz = 0.0
+        self._cmd_t = 0.0
         self._last_cmd = 0.0
         self._x = self._y = self._yaw = 0.0
         self._last_odom = None
@@ -205,11 +216,41 @@ class SerialBase(Node):
 
     # ---------------------------------------------------------------- inputs
     def _on_cmd(self, msg):
-        self._vx = self._sgn_x * float(msg.linear.x)
+        tx = self._sgn_x * float(msg.linear.x)
         # chassis convention -> firmware convention (see invert_vy/invert_wz)
-        self._vy = self._sgn_y * float(msg.linear.y)
-        self._wz = self._sgn_w * float(msg.angular.z)
+        ty = self._sgn_y * float(msg.linear.y)
+        tw = self._sgn_w * float(msg.angular.z)
+
+        # The four gear motors do not spin up at the same rate and a mecanum base
+        # has nothing to take a yaw kick back with: measured on the bench, one
+        # 0.8 s start at 0.15 m/s turned the robot 12 deg and the heading kept
+        # walking off over a sequence of short moves.  Ramp the demand instead.
+        # Slowing down and stopping pass straight through, so the dead-man stop
+        # is still instant.
+        now = time.monotonic()
+        dt = now - self._cmd_t if self._cmd_t > 0.0 else 0.0
+        self._cmd_t = now
+        # A long pause must not buy a free jump: cap the interval we integrate
+        # over, so coming back from idle still ramps.
+        dt = min(dt, 0.1)
+        lim_v = float(self.get_parameter('slew_v').value) * dt
+        lim_w = float(self.get_parameter('slew_w').value) * dt
+        self._vx = self._ramp(self._vx, tx, lim_v)
+        self._vy = self._ramp(self._vy, ty, lim_v)
+        self._wz = self._ramp(self._wz, tw, lim_w)
         self._last_cmd = self._now()
+
+    @staticmethod
+    def _ramp(cur, target, limit):
+        """Move towards target by at most limit; never slow the response down."""
+        if limit <= 0.0 or abs(target) <= abs(cur) or cur * target < 0.0:
+            return target
+        step = target - cur
+        if step > limit:
+            step = limit
+        elif step < -limit:
+            step = -limit
+        return cur + step
 
     def _on_lift(self, msg):
         word = msg.data.strip().lower()
