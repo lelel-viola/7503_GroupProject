@@ -115,20 +115,25 @@ class SerialBase(Node):
         self.declare_parameter('s1_up', -88)
         self.declare_parameter('s1_down', 95)
         self.declare_parameter('repeat', 3)
-        # The chassis' mecanum wheel pairs are mounted mirrored relative to the
-        # textbook matrix in car_motion.c: a positive vy there drives the robot
-        # to its right, and a positive wz turns it clockwise.  Both were measured
-        # on the bench on 2026-11-23 (A/Q reversed, W/S correct).  Flip them here
-        # so /cmd_vel keeps the REP-103 convention the game manager and the
-        # simulator use, and flip the measured velocity back on the way in so
-        # /odom_raw stays physically correct (left strafe -> +y, CCW -> +yaw).
-        self.declare_parameter('invert_vx', True)
+        # The wheels are mounted mirrored relative to the textbook matrix in
+        # car_motion.c: a positive vy there drives the robot to its right and a
+        # positive wz turns it clockwise, while vx is wired the normal way.  So
+        # the firmware frame is (x, -y, -w) of the REP-103 frame the game manager
+        # and the simulator use.
+        #
+        # x is the one axis that needs no flip, and that is not a guess: the
+        # 4/4 mission of 2026-11-23 docked with all four racks while
+        # strafe_servo (motion.py:132) commanded +linear.x to close the last
+        # 0.30 m to the QR plate, so +vx physically drives the robot towards
+        # whatever the camera is looking at.
+        self.declare_parameter('invert_vx', False)
         self.declare_parameter('invert_vy', True)
         self.declare_parameter('invert_wz', True)
-        # Feedback side: measured on 2026-11-23, the chassis reports the same
-        # sign it was given, so /odom needs no extra flip.  Kept as a parameter
-        # in case another chassis build turns out to be wired the other way.
-        self.declare_parameter('invert_odom', True)
+        # Feedback side: the chassis echoes back the very numbers it was sent, so
+        # /odom gets the same per-axis flip as the command (see _on_line).  This
+        # flag is an extra uniform flip on top, for a board that reports in a
+        # different frame than it accepts.
+        self.declare_parameter('invert_odom', False)
 
         port = self.get_parameter('port').value
         baud = int(self.get_parameter('baud').value)
@@ -244,8 +249,14 @@ class SerialBase(Node):
                 vx, vy, wz = (float(v) for v in parts[1:4])
             except ValueError:
                 return
-            # The chassis reports back exactly what it was sent, so a flipped
-            # motor axis has to be un-flipped here too or the map mirrors it.
+            # The chassis echoes back the numbers it was sent, i.e. the same
+            # mirrored frame the command went out in.  Undo it per axis, so
+            # /odom_raw always carries the sign the caller commanded: +x forward,
+            # +y left, +z CCW.  A uniform flip here would also mirror x and send
+            # the map (and the game manager's loop) the wrong way down the field.
+            vx *= self._sgn_x
+            vy *= self._sgn_y
+            wz *= self._sgn_w
             if self._sgn_odom < 0.0:
                 vx, vy, wz = -vx, -vy, -wz
             if self._publish_odom_ok:
