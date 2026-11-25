@@ -31,6 +31,11 @@ def generate_launch_description():
 
     width = LaunchConfiguration('width')
     height = LaunchConfiguration('height')
+    # The qr_* defaults below are the ones the mission actually uses: this file
+    # forwards them to camera_qr.launch.py, so editing that file's defaults alone
+    # does nothing.  max_width 640 keeps the plate at native pixels -- a 38.6 mm
+    # code is only 85 px at the 0.45 m approach pose, and half of that will not
+    # decode.
     decode_rate = LaunchConfiguration('decode_rate')
     camera_x = LaunchConfiguration('camera_x')
     camera_y = LaunchConfiguration('camera_y')
@@ -43,7 +48,7 @@ def generate_launch_description():
         DeclareLaunchArgument('width', default_value='640'),
         DeclareLaunchArgument('height', default_value='480'),
         DeclareLaunchArgument('decode_rate', default_value='3.0'),
-        DeclareLaunchArgument('max_width', default_value='320',
+        DeclareLaunchArgument('max_width', default_value='640',
                               description='decode on a downscaled copy this wide'),
 
         # Camera mounting on base_link: metres and radians.
@@ -79,7 +84,7 @@ def generate_launch_description():
             'serial_port', default_value='',
             description='chassis on serial_firmware (e.g. /dev/esp32); '
                         'empty = micro-ROS board'),
-        DeclareLaunchArgument('qr_side', default_value='0.05',
+        DeclareLaunchArgument('qr_side', default_value='0.0386',
                               description='printed QR code side [m] - MEASURE'),
 
         Node(

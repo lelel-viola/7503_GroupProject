@@ -144,6 +144,15 @@ class SerialBase(Node):
         # small enough that the four motors come up together.
         self.declare_parameter('slew_v', 0.8)
         self.declare_parameter('slew_w', 4.0)
+        # Straight-line trim, rad of yaw per metre travelled.  The wheels are
+        # matched to +-1.2 % but the two sides differ by 1.6 %, which turns into
+        # 0.0126 rad/s of yaw at 0.146 m/s - about 5 deg of heading per metre,
+        # measured with tools/cal_wheel.py.  Positive trims that away by adding
+        # -trim*vx to the commanded yaw.  0 = off.
+        self.declare_parameter('straight_trim', 0.0)
+        # Encoder-to-metres and yaw scale, applied to the odometry only.
+        self.declare_parameter('odom_scale_v', 1.0)
+        self.declare_parameter('odom_scale_w', 1.0)
 
         port = self.get_parameter('port').value
         baud = int(self.get_parameter('baud').value)
@@ -177,6 +186,10 @@ class SerialBase(Node):
         self._cmd_t = 0.0
         self._last_cmd = 0.0
         self._x = self._y = self._yaw = 0.0
+        # Time until which O lines are discarded: the chassis link is
+        # noisy for a moment after it opens and one bad sample of wz
+        # integrated over 0.2 s is worth tens of degrees of heading.
+        self._warm_until = None
         self._last_odom = None
         self._frames = 0
         self._servo = None
@@ -195,6 +208,12 @@ class SerialBase(Node):
         self._sgn_y = -1.0 if bool(self.get_parameter('invert_vy').value) else 1.0
         self._sgn_w = -1.0 if bool(self.get_parameter('invert_wz').value) else 1.0
         self._sgn_odom = -1.0 if bool(self.get_parameter('invert_odom').value) else 1.0
+        self._read_cal()
+
+    def _read_cal(self):
+        self._trim = float(self.get_parameter('straight_trim').value)
+        self._cal_v = float(self.get_parameter('odom_scale_v').value)
+        self._cal_w = float(self.get_parameter('odom_scale_w').value)
 
     def _on_param(self, params):
         # the callback runs before the value is committed, so take the new value
@@ -208,10 +227,18 @@ class SerialBase(Node):
                 self._sgn_w = -1.0 if bool(p.value) else 1.0
             elif p.name == 'invert_odom':
                 self._sgn_odom = -1.0 if bool(p.value) else 1.0
+            elif p.name == 'straight_trim':
+                self._trim = float(p.value)
+            elif p.name == 'odom_scale_v':
+                self._cal_v = float(p.value)
+            elif p.name == 'odom_scale_w':
+                self._cal_w = float(p.value)
         self.get_logger().info(
-            'signs now vx %+d vy %+d wz %+d odom %+d' % (
+            'signs now vx %+d vy %+d wz %+d odom %+d; trim %+.4f rad/m, '
+            'scale v %.4f w %.4f' % (
                 int(self._sgn_x), int(self._sgn_y),
-                int(self._sgn_w), int(self._sgn_odom)))
+                int(self._sgn_w), int(self._sgn_odom),
+                self._trim, self._cal_v, self._cal_w))
         return SetParametersResult(successful=True)
 
     # ---------------------------------------------------------------- inputs
@@ -220,6 +247,12 @@ class SerialBase(Node):
         # chassis convention -> firmware convention (see invert_vy/invert_wz)
         ty = self._sgn_y * float(msg.linear.y)
         tw = self._sgn_w * float(msg.angular.z)
+        if self._trim != 0.0 and msg.linear.x != 0.0:
+            # The left side runs 1.6 % slower than the right, so a pure-forward
+            # demand curves left at 0.0865 rad per metre travelled.  Do the
+            # arithmetic in the chassis frame, then convert, or the mirror flags
+            # flip the correction along with everything else.
+            tw += self._sgn_w * (-self._trim * float(msg.linear.x))
 
         # The four gear motors do not spin up at the same rate and a mecanum base
         # has nothing to take a yaw kick back with: measured on the bench, one
@@ -295,11 +328,30 @@ class SerialBase(Node):
             # /odom_raw always carries the sign the caller commanded: +x forward,
             # +y left, +z CCW.  A uniform flip here would also mirror x and send
             # the map (and the game manager's loop) the wrong way down the field.
+            if self._warm_until is None:
+                self._warm_until = now + 3.0
+                self.get_logger().info(
+                    'chassis link warmed up: odometry starts at zero 3.0 s from now')
+            if now < self._warm_until:
+                return
             vx *= self._sgn_x
             vy *= self._sgn_y
             wz *= self._sgn_w
             if self._sgn_odom < 0.0:
                 vx, vy, wz = -vx, -vy, -wz
+            # Encoder calibration (tools/cal_wheel.py, 2026-11-25).
+            # Counts are honest, but counts->metres uses MOTOR_WHEEL_CIRCLE =
+            # 204.2 mm and a tape measure says the chassis covers ~2.9 % more
+            # ground than the odometry claims, so that constant is short.
+            # Neutral by default: set it at launch or with
+            #   ros2 param set /serial_base odom_scale_v 1.029
+            sv = self._cal_v
+            if sv != 1.0:
+                vx *= sv
+                vy *= sv
+            sw = self._cal_w
+            if sw != 1.0:
+                wz *= sw
             if self._publish_odom_ok:
                 self._publish_odom(vx, vy, wz, now)
         elif kind == 'B':
@@ -308,8 +360,29 @@ class SerialBase(Node):
             self._servo = line[1:].strip()
 
     def _publish_odom(self, vx, vy, wz, now):
+        # A booting ESP32, or a stalled reader catching up, can hand us one
+        # absurd sample.  Integrated over even a tenth of a second that is tens
+        # of degrees of heading, and every map-frame route afterwards is wrong
+        # (seen 2026-11-25: +56.4 deg of phantom yaw on the START pad).
+        # The chassis cannot exceed these speeds, so anything beyond is garbage.
+        if abs(vx) > 1.6 or abs(vy) > 1.6 or abs(wz) > 3.5:
+            self._odom_rejected = getattr(self, '_odom_rejected', 0) + 1
+            if self._odom_rejected % 20 == 1:
+                self.get_logger().warn(
+                    f'odometry sample rejected #{self._odom_rejected}: '
+                    f'vx {vx:+.3f} vy {vy:+.3f} wz {wz:+.3f}')
+            self._last_odom = now
+            return
+        # At rest the encoders still jitter by a count or two; integrating that
+        # over a whole session walks the pose away from the pad.
+        if abs(wz) < 0.05:
+            wz = 0.0
+        if abs(vx) < 0.006:
+            vx = 0.0
+        if abs(vy) < 0.006:
+            vy = 0.0
         if self._last_odom is not None:
-            dt = max(0.0, min(0.2, now - self._last_odom))
+            dt = max(0.0, min(0.08, now - self._last_odom))
             c, s = math.cos(self._yaw), math.sin(self._yaw)
             self._x += (vx * c - vy * s) * dt
             self._y += (vx * s + vy * c) * dt

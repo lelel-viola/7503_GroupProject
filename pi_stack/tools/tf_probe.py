@@ -1,50 +1,59 @@
 #!/usr/bin/env python3
-"""Print a transform as `x y yaw` once, then exit.
+"""Is the odom -> base_link transform actually moving?
 
-    tf_probe.py map odom        ->  -0.03 0.01 0.212
-
-Used by scan_map.sh to record the map -> odom correction slam_toolbox settled
-on, so the saved pgm can be re-aligned with the field axes.
+slam_toolbox places every scan with this transform.  If the publisher hands out
+a stale copy, slam believes the robot is standing still while the room slides
+past the lidar, and the map comes out as a starburst around one point.
 """
 
 import math
-import sys
+import time
 
 import rclpy
+from nav_msgs.msg import Odometry
 from rclpy.node import Node
-from rclpy.time import Time
 from tf2_ros import Buffer, TransformListener
 
 
-def main():
-    if len(sys.argv) < 3:
-        raise SystemExit('usage: tf_probe.py TARGET SOURCE')
-    target, source = sys.argv[1], sys.argv[2]
+class Probe(Node):
+    def __init__(self):
+        super().__init__('tf_probe')
+        self.buf = Buffer()
+        self.listener = TransformListener(self.buf, self)
+        self.odom = None
+        self.count = 0
+        self.create_subscription(Odometry, '/odom_raw', self._on, 20)
 
+    def _on(self, msg):
+        self.odom = (msg.pose.pose.position.x, msg.pose.pose.position.y)
+        self.count += 1
+
+
+def main():
     rclpy.init()
-    node = Node('tf_probe')
-    buffer = Buffer()
-    TransformListener(buffer, node)
-    try:
-        for _ in range(120):
-            rclpy.spin_once(node, timeout_sec=0.1)
-            try:
-                tf = buffer.lookup_transform(target, source, Time())
-            except Exception:                      # noqa: BLE001 - keep polling
-                continue
-            tr = tf.transform.translation
-            q = tf.transform.rotation
-            yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y),
-                             1.0 - 2.0 * (q.y * q.y + q.z * q.z))
-            print(f'{tr.x:.4f} {tr.y:.4f} {yaw:.4f}')
-            return 0
-        print('no transform', file=sys.stderr)
-        return 1
-    finally:
-        node.destroy_node()
-        if rclpy.ok():
-            rclpy.shutdown()
+    node = Probe()
+    t0 = time.time()
+    while time.time() - t0 < 2.0:
+        rclpy.spin_once(node, timeout_sec=0.1)
+
+    for i in range(6):
+        t = node.buf.lookup_transform('odom', 'base_link', rclpy.time.Time())
+        tr = t.transform.translation
+        q = t.transform.rotation
+        yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y),
+                         1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+        print('t+%4.1f s  tf x %+8.3f y %+8.3f yaw %+7.1f   |  odom_raw x %s y %s  msgs %d'
+              % (i * 0.5, tr.x, tr.y, math.degrees(yaw),
+                 '%.3f' % node.odom[0] if node.odom else '-',
+                 '%.3f' % node.odom[1] if node.odom else '-',
+                 node.count))
+        t_end = time.time() + 0.5
+        while time.time() < t_end:
+            rclpy.spin_once(node, timeout_sec=0.05)
+
+    node.destroy_node()
+    rclpy.try_shutdown()
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    main()

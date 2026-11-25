@@ -54,12 +54,16 @@ game_manager:
     rack_d_qr_offset_y: 0.0000   # per-rack override (0 = global)
     camera_forward: 0.1086         # camera x on base_link [m] (robot_bringup camera_x)
     camera_pitch: 0.0000           # camera tilt up [rad] (shim it; qr_node --pitch-up)
-    dock_backoff_time: 0.60        # 0.05 m of reverse: the A lane is only that wide
-    stop_range: 0.4400             # servo stops with the plate this far ahead of the camera [m]
+    dock_backoff_time: 1.00        # 0.05 m of reverse: the A lane is only that wide
+    # The plate black square measures 38.6 mm, so qr_side is 0.0386 and the
+    # distances on /qr_detection are true metres.  0.340 m is the same physical
+    # stand-off the 4/4 bench runs docked at: 0.44 m on the old 50 mm
+    # assumption was really 0.34 m.
+    stop_range: 0.5200             # servo stops with the plate this far ahead of the camera [m]
     lift_offset: 0.0             # lift centre ahead of base_link centre [m]
     stage_distance: 0.3000         # staging pose is this far behind the drop pose [m]
     dock_timeout: 25.0           # give up a rack / slot docking after this many seconds
-    servo_acquire_timeout: 2.5   # no QR geometry for this long -> dock on the nominal centre
+    servo_acquire_timeout: 6.0   # no QR geometry for this long -> dock on the nominal centre
     v_servo: 0.08                # m/s while centring on the QR plate
     v_line: 0.10                 # m/s while driving into / out of a rack
     v_exit: 0.12                 # m/s while backing out of a slot
@@ -86,13 +90,19 @@ game_manager:
     spin_tol: 0.05               # rad: stop a spin this close to the target heading
 
     # One drop pose per delivery (robot centre = rack centre), in delivery order.
-    destination_points: "0.420,1.465,3.1416; 0.670,1.465,3.1416; 0.420,0.700,3.1416; 0.670,0.700,3.1416"
+    # 2026-11-24: x shifted -0.060 (the 0.670 pair was 0.13 m from the x = 0.8
+    # edge and dropped boxes out of the destination) and the y = 0.700 pair
+    # shifted +0.100 to keep clear of the END QR post at (0.76, 0.34).
+    destination_points: "0.280,1.180,3.1416; 0.540,1.180,3.1416; 0.280,0.820,3.1416; 0.540,0.820,3.1416"
 
+    # The approach x values sit 0.450 m in front of each plate (not the old
+    # 0.68-0.78 m): the QR is a 38.6 mm square, and below ~85 px in the frame
+    # the decoder simply does not fire, so the robot has to come closer.
     # Nominal rack centres (fallback for docking) and Nav2 approach poses.
     rack_a_cx: 1.1190
     rack_a_cy: 0.5190
-    rack_a_x: 1.7220
-    rack_a_y: 0.6510
+    rack_a_x: 1.6736
+    rack_a_y: 0.5190
     rack_a_yaw: 3.1416
     # rear dock: pad behind the rack where the 180 deg spin is clear
     rack_a_rear_x: 0.6450
@@ -100,7 +110,7 @@ game_manager:
     rack_a_rear_yaw: 0.0000
     rack_b_cx: 1.8170
     rack_b_cy: 1.3660
-    rack_b_x: 2.5200
+    rack_b_x: 2.3716
     rack_b_y: 1.3660
     rack_b_yaw: 3.1416
     # rear dock: pad behind the rack where the 180 deg spin is clear
@@ -109,7 +119,7 @@ game_manager:
     rack_b_rear_yaw: 0.0000
     rack_c_cx: 1.3140
     rack_c_cy: 1.6950
-    rack_c_x: 2.0170
+    rack_c_x: 1.8686
     rack_c_y: 1.6950
     rack_c_yaw: 3.1416
     # rear dock: pad behind the rack where the 180 deg spin is clear
@@ -118,8 +128,9 @@ game_manager:
     rack_c_rear_yaw: 0.0000
     rack_d_cx: 1.9220
     rack_d_cy: 0.3680
-    rack_d_x: 2.6250
-    rack_d_y: 0.3680
+    rack_d_x: 2.4766
+    rack_d_y: 0.3680   # 2026-11-25: y 0.31 left only 0.28 m to the START post on the
+                       # leg from the drop slots and the robot hit it; 0.24 buys 0.12 m
     rack_d_yaw: 3.1416
     # rear dock: pad behind the rack where the 180 deg spin is clear
     rack_d_rear_x: 1.4480

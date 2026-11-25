@@ -28,18 +28,18 @@ def generate_launch_description():
         # that.  FrameDurationLimits is [min_us, max_us] in microseconds.
         DeclareLaunchArgument('width', default_value='640'),
         DeclareLaunchArgument('height', default_value='480'),
-        DeclareLaunchArgument('decode_rate', default_value='3.0',
+        DeclareLaunchArgument('decode_rate', default_value='2.0',
                               description='QR decode attempts per second'),
-        DeclareLaunchArgument('fast_rate', default_value='8.0',
+        DeclareLaunchArgument('fast_rate', default_value='3.0',
                               description='decode rate while docking'),
         # cv2.QRCodeDetector cost scales with pixels: 640 px costs ~4x 320 px
         # and 50 mm plates are still ~50 px wide at 0.5 m on the Pi camera.
-        DeclareLaunchArgument('max_width', default_value='320',
+        DeclareLaunchArgument('max_width', default_value='640',
                               description='downscale width before decoding'),
         # MEASURE the printed code (black/white part only) with a ruler.
-        DeclareLaunchArgument('qr_side', default_value='0.05',
+        DeclareLaunchArgument('qr_side', default_value='0.0386',
                               description='side of the printed QR code [m]'),
-        DeclareLaunchArgument('pitch_up', default_value='0.10',
+        DeclareLaunchArgument('pitch_up', default_value='0.0',
                               description='camera tilt up [rad]'),
 
         # camera_ros names the node "camera" so the raw topic ends up as

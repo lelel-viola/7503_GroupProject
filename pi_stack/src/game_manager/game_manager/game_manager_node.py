@@ -282,6 +282,10 @@ class GameManager(Node):
         self._spin_w = self._param('spin_w')
         self._spin_tol = self._param('spin_tol')
         self._rear_tried = set()
+        self._search_dock_tried = False
+        # Running map-frame correction, re-anchored on every rack whose plate is
+        # read.  Wheel odometry alone is 2-3 % short, which is 0.25 m by rack C.
+        self._pose_fix = [0.0, 0.0]
         self._rear_leg2 = None
         self._rear_spin_done = False
         self._spin_target = None
@@ -796,7 +800,9 @@ class GameManager(Node):
         # The START and END plates are standing posts on the field, not paint: a leg
         # that clips them is a real crash.  Plan around them like any other box.
         extra = tuple(
-            (self._param(f'{name}_x'), self._param(f'{name}_y'), 0.045, 0.045)
+            # The posts are 120 x 120 mm square: 0.060 is their true half size,
+            # plus a 50 mm safety ring so a 3 % odometry drift still clears them.
+            (self._param(f'{name}_x'), self._param(f'{name}_y'), 0.110, 0.110)
             for name in ('start_qr', 'end_qr')
             if self._param(f'{name}_x') is not None)
 
@@ -949,6 +955,7 @@ class GameManager(Node):
     def _on_arrival(self):
         if self._state == DRIVE_TO_RACK:
             self._set_state(WAIT_RACK_QR)
+            self._search_dock_tried = False
             pose = self._get_pose()
             self._wait_pose = None if pose is None else (pose.x, pose.y)
             self._deadline = self._now_plus(self._rack_scan_timeout)
@@ -958,6 +965,9 @@ class GameManager(Node):
                     and self._go_round_back()):
                 return
             self.get_logger().info(
+                f'at rack {self._current_rack}; waiting for its QR '
+                f'(chassis at {pose.x:+.3f}, {pose.y:+.3f}, '
+                f'{math.degrees(pose.yaw):+.1f} deg)' if pose is not None else
                 f'at rack {self._current_rack}; waiting for its QR')
             cached = self._recent_rack_qr(self._current_rack)
             if cached is not None:
@@ -1107,6 +1117,18 @@ class GameManager(Node):
                 self._dock_finished(ok=True)
         elif self._state == WAIT_RACK_QR:
             if now >= self._deadline:
+                if not self._search_dock_tried and self._geometry_seen:
+                    # The plate is only readable between 0.43 m and 0.56 m, and dead
+                    # reckoning is routinely 0.2-0.3 m too far away by the third
+                    # rack, so the approach pose sees nothing at all.  Hand over to
+                    # DOCK_RACK: its first act is the same creep search, which walks
+                    # the plate back into range before anyone gives up.
+                    self._search_dock_tried = True
+                    self.get_logger().info(
+                        f'rack {self._current_rack}: no plate at the approach pose; '
+                        f'creeping in to look for it')
+                    self._start_dock_rack()
+                    return
                 if (self._current_rack not in self._rear_tried
                         and self._go_round_back()):
                     return
@@ -1222,7 +1244,8 @@ class GameManager(Node):
         q = tf.transform.rotation
         yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y),
                          1.0 - 2.0 * (q.y * q.y + q.z * q.z))
-        return Pose2D(tf.transform.translation.x, tf.transform.translation.y,
+        return Pose2D(tf.transform.translation.x + self._pose_fix[0],
+                      tf.transform.translation.y + self._pose_fix[1],
                       yaw)
 
     def _secs(self):
@@ -1397,12 +1420,37 @@ class GameManager(Node):
         """A docking motion ended (or timed out): move the mission on."""
         self._cmd(0.0, 0.0)
         state = self._state
+        dock = self._dock
         self._dock = None
         if state == DOCK_RACK:
             if ok:
+                if dock is not None and dock.get('source') == 'QR':
+                    key = (self._current_rack or '').lower()
+                    cx = self._param(f'rack_{key}_cx')
+                    cy = self._param(f'rack_{key}_cy')
+                    if cx or cy:
+                        # The servoing put the chassis on the rack centre, so the
+                        # difference between where the QR says it is and where the
+                        # geometry says it must be is pure map drift.  Fold it into
+                        # the pose now, or the next rack inherits it: racks A and B
+                        # docked, C and D were missed by 0.2-0.3 m on every run.
+                        dx = max(-0.35, min(0.35, cx - dock['centre'][0]))
+                        dy = max(-0.35, min(0.35, cy - dock['centre'][1]))
+                        self._pose_fix[0] += dx
+                        self._pose_fix[1] += dy
+                        self.get_logger().info(
+                            f'pose re-anchored on rack {self._current_rack}: '
+                            f'({dx:+.3f}, {dy:+.3f}) m, running fix '
+                            f'({self._pose_fix[0]:+.3f}, {self._pose_fix[1]:+.3f})')
                 self._lift_up()
             else:
                 self._qr_fast(False)
+                if (self._current_rack not in self._rear_tried
+                        and self._go_round_back()):
+                    self.get_logger().warn(
+                        f'docking with rack {self._current_rack} failed; '
+                        f'trying its far side before giving up')
+                    return
                 self.get_logger().warn(
                     f'docking with rack {self._current_rack} failed; skipping it')
                 self._next_rack()
@@ -1602,23 +1650,66 @@ class GameManager(Node):
             return
 
         # not enough QR geometry yet
-        if dock['backoff_until'] is not None and now < dock['backoff_until']:
-            # The plate sits ~0.23 m up and the camera looks level from 0.13 m, so from
-            # closer than ~0.27 m it is above the top of the frame.  AMCL can park us
-            # inside that band: back out once and look again instead of losing the rack.
-            self._cmd(-self._backoff_speed, 0.0)
-            return
         waited = now - (dock['last_seen'] if dock['seen'] else dock['t0'])
-        if (self._geometry_seen and not dock['backoff_done']
-                and waited > self._backoff_after):
-            dock['backoff_done'] = True
-            dock['backoff_until'] = now + self._backoff_time
-            dock['last_seen'] = now          # restart the acquisition clock
-            self.get_logger().warn(
-                f'rack {dock["letter"]}: plate not in frame; backing off '
-                f'{self._backoff_speed * self._backoff_time:.2f} m and looking again')
-            self._cmd(0.0, 0.0)
-            return
+        if self._geometry_seen:
+            # Creep first, turn later.  The plate is 38.6 mm across and decodes only
+            # between about 0.30 m and 0.56 m, so a chassis that dead reckoning left
+            # 0.67 m away (rack A, 2026-11-25) or 0.20 m away (rack B) cannot be read
+            # however long it turns on the spot -- the error is distance, not angle.
+            # Back off 0.15 m (in case we overshot), then six 8.5 cm steps forward:
+            # a detection hands control straight back to the servo above.
+            steps = dock.get('search')
+            if steps is None:
+                steps = [(-0.15, 1.0)] + [(0.085, 1.0)] * 6
+                dock['search'] = steps
+                dock['search_i'] = 0
+                dock['search_until'] = None
+                dock['search_settle'] = None
+                self.get_logger().info(
+                    f'rack {dock["letter"]}: plate not in frame, creeping '
+                    f'{sum(s * t for s, t in steps):+.2f} m along x')
+            if dock['search_i'] < len(steps):
+                speed, secs = steps[dock['search_i']]
+                if dock['search_until'] is None:
+                    dock['search_until'] = now + secs
+                    dock['search_settle'] = None
+                if now < dock['search_until']:
+                    self._cmd(speed, 0.0)
+                elif dock['search_settle'] is None:
+                    dock['search_settle'] = now + 0.90
+                    self._cmd(0.0, 0.0)
+                elif now < dock['search_settle']:
+                    self._cmd(0.0, 0.0)
+                else:
+                    dock['search_i'] += 1
+                    dock['search_until'] = None
+                    self._cmd(0.0, 0.0)
+                return
+            # Creeping did not find it either: the plate may be outside the 62 deg
+            # camera cone even though the chassis stands on the right spot (0.25 m of
+            # dead reckoning error slides it out of the picture).  A full turn cannot
+            # hit anything, so it is the safe last resort.
+            if not dock.get('spin_done'):
+                if dock.get('spin_from') is None:
+                    dock['spin_from'] = pose.yaw
+                    dock['spin_last'] = pose.yaw
+                    dock['spin_travelled'] = 0.0
+                    self.get_logger().info(
+                        f'rack {dock["letter"]}: still not in frame after creeping, '
+                        f'turning on the spot to look for it')
+                step = abs(wrap(pose.yaw - dock['spin_last']))
+                dock['spin_last'] = pose.yaw
+                dock['spin_travelled'] += step
+                if dock['spin_travelled'] >= 2.0 * math.pi:
+                    dock['spin_done'] = True
+                    dock['spin_travelled'] = 0.0
+                    self._cmd(0.0, 0.0)
+                    self.get_logger().info(
+                        f'rack {dock["letter"]}: nothing during a full turn '
+                        f'either; giving up on this rack')
+                else:
+                    self._cmd(0.0, 0.45, 0.0)
+                    return
         self._cmd(0.0, 0.0)
         if waited > self._servo_acquire_timeout:
             if self._geometry_seen:

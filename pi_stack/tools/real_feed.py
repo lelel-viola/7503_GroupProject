@@ -368,26 +368,31 @@ class Handler(BaseHTTPRequestHandler):
             # so flipping it here also fixes the mission's own commands.
             name = str(body.get('name', '')).strip()
             on = bool(body.get('on'))
-            if name not in ('invert_vx', 'invert_vy', 'invert_wz', 'invert_odom'):
+            # float parameters take the number itself; the switches take a bool
+            FLOATS = ('straight_trim', 'odom_scale_v', 'odom_scale_w')
+            if name not in ('invert_vx', 'invert_vy', 'invert_wz', 'invert_odom') + FLOATS:
                 reply = {'ok': False, 'reason': 'unknown axis %r' % name}
             else:
                 import subprocess
+                if name in FLOATS:
+                    value = '%.4f' % float(body.get('on'))
+                else:
+                    value = 'true' if on else 'false'
                 # the ros2 CLI talks to a daemon that may still hold a stale node
                 # list, so give it a couple of tries before believing it
                 said = ''
                 ok = False
                 for attempt in range(4):
                     out = subprocess.run(
-                        ['ros2', 'param', 'set', '/serial_base', name,
-                         'true' if on else 'false'],
+                        ['ros2', 'param', 'set', '/serial_base', name, value],
                         capture_output=True, text=True, timeout=15)
                     said = (out.stdout + out.stderr).strip()[:200]
                     ok = out.returncode == 0
                     if ok:
                         break
                     time.sleep(0.8)
-                reply = {'ok': ok, 'name': name, 'on': on, 'tries': attempt + 1,
-                         'said': said}
+                reply = {'ok': ok, 'name': name, 'on': on, 'value': value,
+                         'tries': attempt + 1, 'said': said}
         elif path == '/lift':
             word = str(body.get('cmd', '')).strip().lower()
             if word in ('up', 'down'):
