@@ -1,6 +1,21 @@
 #!/usr/bin/env python3
 """Generate game_manager/config/game_params.yaml from the rack centres.
 
+*** DO NOT RUN THIS ON THE CURRENT FIELD FILE (2026-11-25). ***
+The shipped game_params.yaml is hand-maintained and its approach column does NOT
+match what this script derives: `derive()` puts the plate on the +x face
+(`x = cx + sign * (PLATE_TO_CENTER + ...)` with sign = +1 for every rack, since
+FACE_YAW is all pi), while the plates really sit on the -x face, so every
+rack_*_x comes out 2 * PLATE_TO_CENTER = 0.148 m too far towards the START zone.
+Check before trusting it:
+
+    cx - PLATE_TO_CENTER + CAMERA_FORWARD + stop_range  ==  rack_<k>_x
+
+for A that is 1.119 - 0.074 + 0.1086 + 0.52 = 1.6736, which is what the field
+file says.  Running the generator would silently produce 1.8216 and the chassis
+would stop 15 cm short of every rack.  The numbers below are kept in sync with
+the field file so a future reader is not misled by 0.44 / 0.42.
+
 Edit RACK_CENTRES below (or pass --centres) after measuring the real field with a
 tape measure, then run
 
@@ -71,7 +86,7 @@ CAMERA_FORWARD = 0.1086  # camera optical centre x on base_link (CAR CAD 2026-11
 CAMERA_PITCH = 0.0
 # Camera -> plate distance at the Nav2 goal.  A single value for every rack: with the
 # corrected centres no approach pose needs to stop closer (see the clearance table).
-APPROACH_RANGE = {'A': 0.42, 'B': 0.52, 'C': 0.52, 'D': 0.52}
+APPROACH_RANGE = {'A': 0.52, 'B': 0.52, 'C': 0.52, 'D': 0.52}
 FACE_YAW = {'A': math.pi, 'B': math.pi, 'C': math.pi, 'D': math.pi}   # A comes in on its back face
 # Optional sidestep per rack.  A needs one: its station sits 0.30 m south of D and
 # the car is 0.209 m wide, so the nominal gap to D's leg is only 20 mm - less than
@@ -79,7 +94,12 @@ FACE_YAW = {'A': math.pi, 'B': math.pi, 'C': math.pi, 'D': math.pi}   # A comes 
 # picked.  Parking 0.10 m further south keeps the wall clearance at 0.117 m and
 # leaves 0.12 m to D; the mecanum servo closes the 0.10 m sideways on the way in.
 APPROACH_DY = {'A': -0.132, 'B': 0.0, 'C': 0.0, 'D': 0.0}
-STOP_RANGE = 0.44        # visual servo stops when the plate is this far ahead of the camera
+STOP_RANGE = 0.52        # visual servo stops when the plate is this far ahead of the camera
+                         # (0.52 is the value the whole mission was replayed at over five
+                         #  seeds: 4/4 every time, 153.6-156.0 s.  0.35 put the plate at
+                         #  elev 16.0 deg, past the 13.75 deg half view, so the node fell
+                         #  into its creep search and hit the racks 16 times in 13.7 s --
+                         #  see docs/HANDOVER 5.7.  Keep this equal to APPROACH_RANGE.)
                          # (0.44 keeps the plate inside the +/-13.7 deg vertical view;
                          # (the plate is 232 mm up and the camera sits at 132 mm looking level,
                          #  so anything closer than 0.27 m is above the top of the frame)
