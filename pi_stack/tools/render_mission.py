@@ -63,6 +63,8 @@ SCENARIOS = {
 # --------------------------------------------------------------------------- layout
 SCALE = 330.0                  # px per metre
 X0, Y0 = 26, 64                # field origin (bottom-left corner) on the canvas
+POST = 0.12                    # START / END marker: 12 x 12 cm square post
+QR = 0.06                      # the organisers' plate on its face
 PANEL_X = X0 + int(3.02 * SCALE) + 16
 W = PANEL_X + 246
 H_CANVAS = Y0 + int(2.00 * SCALE) + 44
@@ -171,15 +173,23 @@ def draw_frame(snap, scenario, total):
     d.line([sx(0), sy(0), sx(3.02), sy(0), sx(3.02), sy(2.0), sx(0), sy(2.0), sx(0), sy(0)],
            fill=WALL, width=7, joint='curve')
 
-    # ---- START and END plates (the organisers' own codes: the mission does not
-    #      begin until START is read, and does not finish until END is read)
-    for label, (px, py) in (('START QR', H.START_PLATE), ('END QR', H.END_PLATE)):
-        cx, cy = sx(px + 0.03), sy(py)
-        d.rectangle([cx - 4, cy - 12, cx + 4, cy + 12], fill=(255, 255, 255, 255),
-                    outline=(60, 60, 60, 255), width=2)
-        d.line([cx - 3, cy - 5, cx + 3, cy + 5], fill=(60, 60, 60, 255), width=1)
-        d.line([cx - 3, cy + 5, cx + 3, cy - 5], fill=(60, 60, 60, 255), width=1)
-        d.text((cx + 7, cy + 14), label, font=f_small, fill=(70, 70, 70, 255))
+    # ---- START and END markers: a 12 x 12 cm square post tucked into a corner of
+    #      its zone (START: bottom-left of the blue START area, END: bottom-right of
+    #      the destination area).  The plate sits on the 45-degree face: normal is
+    #      (+0.707, +0.707), so the robot reads it from the south-west.
+    cn, sn = math.cos(H.PLATE_NYAW), math.sin(H.PLATE_NYAW)
+    for label, (px, py), up in (('START QR', H.START_PLATE, 1), ('END QR', H.END_PLATE, 1)):
+        rect_world(d, px - POST / 2.0, py - POST / 2.0, POST, POST,
+                   fill=(74, 82, 96, 255), outline=(36, 42, 54, 255))
+        cx, cy = px + (POST / 2.0 - 0.006) * cn, py + (POST / 2.0 - 0.006) * sn
+        tx, ty = -sn, cn                      # tangent: plate length runs along it
+        hl, ht = QR / 2.0, 0.006              # half length, half thickness
+        d.polygon([(sx(cx + hl * tx + ht * cn), sy(cy + hl * ty + ht * sn)),
+                   (sx(cx - hl * tx + ht * cn), sy(cy - hl * ty + ht * sn)),
+                   (sx(cx - hl * tx - ht * cn), sy(cy - hl * ty - ht * sn)),
+                   (sx(cx + hl * tx - ht * cn), sy(cy + hl * ty - ht * sn))],
+                  fill=(250, 250, 248, 255), outline=(30, 30, 30, 255))
+        d.text((sx(px) + 12, sy(py) + up * 10), label, font=f_small, fill=(70, 70, 70, 255))
 
     # ---- camera cone (drawn under the racks so the field stays readable)
     rx, ry, ryaw = snap['robot']

@@ -72,6 +72,13 @@ class Supervisor(Node):
         self._geometry = geometry
         self._params = {}
         self._pose = None
+        # /odom is odometry in the odom frame.  Ever since the lidar took over
+        # map->odom the two frames are metres apart, so reading /odom as a field
+        # pose put the supervisor at the origin while the robot sat on the pad
+        # (05:16 run: "pose (0.265, 0.087)" and a bogus START-plate nag).
+        self._tf = None
+        self._tf_listener = None
+        self._odom_raw = None
         self._active_tag = None
         self._active_rack = None
         if geometry:
@@ -83,6 +90,12 @@ class Supervisor(Node):
                 PoseWithCovarianceStamped, '/amcl_pose', self._on_pose, 10)
             self.create_subscription(
                 Odometry, '/odom', self._on_odom, 10)
+            try:
+                from tf2_ros import Buffer, TransformListener
+                self._tf = Buffer()
+                self._tf_listener = TransformListener(self._tf, self)
+            except Exception as exc:            # pragma: no cover
+                self.get_logger().warn(f'no tf2 ({exc}); /odom will be used raw')
             self.create_timer(0.25, self._publish_geometry)
             self.get_logger().info(
                 f'synthetic /qr_detection on ({params_path})')
@@ -121,14 +134,31 @@ class Supervisor(Node):
         self.get_logger().info(f'[{self._elapsed():6.1f}s] score {msg.data}')
 
     def _on_odom(self, msg):
-        self._on_pose(msg)
+        self._on_pose(msg, from_odom=True)
 
-    def _on_pose(self, msg):
+    def _in_map(self, x, y, yaw, from_odom):
+        """Turn an odom-frame pose into a field pose via map->odom."""
+        if not from_odom or self._tf is None:
+            return (x, y, yaw)
+        try:
+            tr = self._tf.lookup_transform('map', 'odom', rclpy.time.Time())
+        except Exception:
+            return (x, y, yaw)          # the lidar has not published yet
+        t = tr.transform.translation
+        q = tr.transform.rotation
+        oyaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y),
+                          1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+        c, s = math.cos(oyaw), math.sin(oyaw)
+        return (t.x + c * x - s * y,
+                t.y + s * x + c * y,
+                (oyaw + yaw + math.pi) % (2.0 * math.pi) - math.pi)
+
+    def _on_pose(self, msg, from_odom=False):
         pose = msg.pose.pose
         q = pose.orientation
         yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y),
                          1.0 - 2.0 * (q.y * q.y + q.z * q.z))
-        self._pose = (pose.position.x, pose.position.y, yaw)
+        self._pose = self._in_map(pose.position.x, pose.position.y, yaw, from_odom)
 
     def _publish_geometry(self):
         if not self._geometry or self._pose is None:

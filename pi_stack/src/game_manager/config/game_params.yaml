@@ -19,9 +19,9 @@ game_manager:
     set_initial_pose: false
     dry_run_travel_time: 3.0
 
-    mission_timeout: 180.0
+    mission_timeout: 600.0
     rack_scan_timeout: 15.0
-    end_scan_timeout: 20.0
+    end_scan_timeout: 30.0          # the END approach now goes via a lane around the post
     lift_time: 1.5
     # /lift_cmd is fire-and-forget; lift_bridge echoes on /lift_state.  No echo
     # within lift_ack_timeout means the bridge/servo link is dead -> abort.
@@ -53,16 +53,22 @@ game_manager:
     rack_c_qr_offset_y: 0.0000   # per-rack override (0 = global)
     rack_d_qr_offset_y: 0.0000   # per-rack override (0 = global)
     camera_forward: 0.1086         # camera x on base_link [m] (robot_bringup camera_x)
-    camera_pitch: 0.0000           # camera tilt up [rad] (shim it; qr_node --pitch-up)
+    camera_pitch: 0.1920           # camera tilt up [rad] (shim it; qr_node --pitch-up)
+                                  # 11 deg as mounted: with a level camera the rack
+                                  # plate leaves the top of the frame closer than 0.42 m
     dock_backoff_time: 1.00        # 0.05 m of reverse: the A lane is only that wide
     # The plate black square measures 38.6 mm, so qr_side is 0.0386 and the
     # distances on /qr_detection are true metres.  0.340 m is the same physical
     # stand-off the 4/4 bench runs docked at: 0.44 m on the old 50 mm
     # assumption was really 0.34 m.
-    stop_range: 0.5200             # servo stops with the plate this far ahead of the camera [m]
+    stop_range: 0.3700             # servo stops with the plate this far ahead of the camera [m]
+                                  # 0.52 left rack A docking only 0.29 m from rack D centre
+                                  # (4 cm flank clearance) and the chassis clipped D on 11-25.
+                                  # 0.37 = 0.4776 m centre-to-plate, 0.15 m further out.
     lift_offset: 0.0             # lift centre ahead of base_link centre [m]
     stage_distance: 0.3000         # staging pose is this far behind the drop pose [m]
     dock_timeout: 25.0           # give up a rack / slot docking after this many seconds
+    rack_dock_timeout: 48.0      # rack docks hold, hunt the plate by turning, then push 0.55 m
     servo_acquire_timeout: 6.0   # no QR geometry for this long -> dock on the nominal centre
     v_servo: 0.08                # m/s while centring on the QR plate
     v_line: 0.10                 # m/s while driving into / out of a rack
@@ -81,11 +87,20 @@ game_manager:
     end_pad_x: 1.1600
     end_pad_y: 0.3400
     end_pad_yaw: 3.1416
-    rack_scan_strafe: 0.16       # m: lateral sweep when the front plate is out of view
+    # Stop dead at the rack: no strafing, no head swinging, no trip round the back.
+    # Read the front plate only; if it is not in frame, turn a little and try again.
+    # (asked for on 2026-11-26; the reasoning lives in game_manager_node.py)
+    rack_scan_strafe: 0.0        # m: lateral sweep -- off, swaying pushed the body into rack legs
     rack_scan_sweep_w: 0.0       # rad/s: sweep +-0.5 rad if the QR is not in view (0 = off)
     rack_scan_sweep_delay: 1.0   # s without the QR before the sweep starts
     rack_scan_sweep_period: 1.5  # s per sweep leg
-    rear_dock_enabled: true      # front plate unreadable -> rear pad, spin 180, read the back plate
+    rack_hold: 2.5               # s of standing perfectly still on arrival, before any search
+    rack_turn_step: 15.0         # deg per search step
+    rack_turn_amp: 32.0          # deg each way at most
+    rack_turn_rate: 0.16         # rad/s, deliberately slow
+    rack_turn_settle: 0.9        # s held still between steps, so the decoder sees a quiet frame
+    rack_qr_far: 1.00            # m: a plate this far ahead still counts (was 0.80)
+    rear_dock_enabled: false     # never drive round the back: skip the rack instead
     spin_w: 0.9                  # rad/s for SPIN_REAR / SPIN_BACK / SPIN_END
     spin_tol: 0.05               # rad: stop a spin this close to the target heading
 
@@ -101,38 +116,49 @@ game_manager:
     # Nominal rack centres (fallback for docking) and Nav2 approach poses.
     rack_a_cx: 1.1190
     rack_a_cy: 0.5190
-    rack_a_x: 1.6736
+    narrow_lane_racks: ''        # leave empty: enabling it kills the A/D contact but
+                                 # then neither A nor D can centre (2/4 delivered)
+    rack_a_x: 1.6690
     rack_a_y: 0.5190
     rack_a_yaw: 3.1416
+    rack_a_via_x: 1.6200        # stage north of the A/D corridor first:
+    rack_a_via_y: 0.7200        # at y 0.519 the 18.9 cm body cannot pass
+    rack_a_via_yaw: 3.1416      # rack D's near legs, so slide in from here
     # rear dock: pad behind the rack where the 180 deg spin is clear
-    rack_a_rear_x: 0.6450
+    rack_a_rear_x: 0.5664
     rack_a_rear_y: 0.5190
     rack_a_rear_yaw: 0.0000
     rack_b_cx: 1.8170
     rack_b_cy: 1.3660
-    rack_b_x: 2.3716
+    rack_b_x: 2.3670
     rack_b_y: 1.3660
     rack_b_yaw: 3.1416
     # rear dock: pad behind the rack where the 180 deg spin is clear
-    rack_b_rear_x: 1.3430
+    rack_b_rear_x: 1.2644
     rack_b_rear_y: 1.2460
     rack_b_rear_yaw: 0.0000
     rack_c_cx: 1.3140
     rack_c_cy: 1.6950
-    rack_c_x: 1.8686
+    rack_c_x: 1.8640
     rack_c_y: 1.6950
     rack_c_yaw: 3.1416
     # rear dock: pad behind the rack where the 180 deg spin is clear
-    rack_c_rear_x: 0.8400
+    rack_c_rear_x: 0.7614
     rack_c_rear_y: 1.6950
     rack_c_rear_yaw: 0.0000
     rack_d_cx: 1.9220
     rack_d_cy: 0.3680
-    rack_d_x: 2.4766
-    rack_d_y: 0.3680   # 2026-11-25: y 0.31 left only 0.28 m to the START post on the
+    rack_d_x: 2.4720
+    rack_d_y: 0.3480
                        # leg from the drop slots and the robot hit it; 0.24 buys 0.12 m
     rack_d_yaw: 3.1416
+    rack_d_via_x: 2.7800
+    rack_d_via_y: 1.0000
+    rack_d_via_yaw: -1.5708
+    rack_d_via2_x: 2.7800
+    rack_d_via2_y: 0.3680
+    rack_d_via2_yaw: 3.1416
     # rear dock: pad behind the rack where the 180 deg spin is clear
-    rack_d_rear_x: 1.4480
+    rack_d_rear_x: 1.3694
     rack_d_rear_y: 0.3680
     rack_d_rear_yaw: 0.0000

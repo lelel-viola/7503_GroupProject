@@ -69,6 +69,10 @@ SERVO_RATE = 130.0                     # deg/s, roughly what the S1 horn does at
 SERVO = {'deg': SERVO_DOWN, 'want': False}
 HOME = {'target': None}          # sim: (x, y, yaw) the fake chassis drives back to
 LIDAR_RANGE = 3.0
+# /odom restarts at (0, 0) every time the base comes up, so the dashboard would draw the
+# car in the corner of a 3 x 2 m field.  --origin puts the odom frame back where the car
+# really is standing (x, y, yaw in field metres / radians).
+ORIGIN = (0.0, 0.0, 0.0)
 CAM_FWD, CAM_HALF_ANGLE, CAM_RANGE = 0.1086, 0.31, 0.75
 
 
@@ -375,7 +379,45 @@ def _rack_clearance(px, py, pyaw, servo):
     return best, who
 
 
+MAP_CACHE = {'t': 0.0, 'img': None}
+
+
 def real_map(pose, trail, scan, servo, extra=''):
+    """Show the field as the Pi draws it.
+
+    The handout picture is a mirror of the room and is a quarter turn round, so
+    every pose drawn on it looked wrong even when the wheels were right.  The Pi
+    now renders a plain top view in field coordinates at /map.png, together with
+    the lidar's own pose -- so this panel simply relays that picture.  The old
+    drawing stays as real_map_course() for the cases where the Pi cannot be
+    reached at all.
+    """
+    import io
+    import urllib.request
+    from PIL import Image
+    host = REAL.get('host')
+    port = REAL.get('port') or 8097
+    if host:
+        url = 'http://%s:%s/map.png' % (host, port)
+        try:
+            with urllib.request.urlopen(url, timeout=1.5) as resp:
+                raw = resp.read()
+            im = Image.open(io.BytesIO(raw)).convert('RGB')
+            MAP_CACHE['img'] = im
+            MAP_CACHE['t'] = time.time()
+            return im
+        except Exception:
+            if MAP_CACHE.get('img') is not None and time.time() - MAP_CACHE['t'] < 5.0:
+                return MAP_CACHE['img']
+            from PIL import Image as _I, ImageDraw as _D
+            out = _I.new('RGB', (MAP_W, MAP_H + MAP_TOP + 26), (14, 17, 22))
+            _D.Draw(out).text((16, MAP_H // 2), 'no /map.png from %s:%s' % (host, port),
+                              fill=(230, 120, 120))
+            return out
+    return real_map_course(pose, trail, scan, servo, extra)
+
+
+def real_map_course(pose, trail, scan, servo, extra=''):
     """The course as the operator sees it, with the robot's own telemetry on top."""
     from PIL import Image, ImageDraw
     # Measured on the bench: a strafe-left command really moves the car to its left,
@@ -420,14 +462,17 @@ def real_map(pose, trail, scan, servo, extra=''):
                 d.line([pts[i], pts[j]], fill=col, width=2 if age > 0.6 else 1)
 
     for rho, th in scan or []:
-        if rho < 0.14 or rho > LIDAR_RANGE:
+        if rho < 0.02 or rho > LIDAR_RANGE:
             continue
         wx = px + rho * math.cos(pyaw + th)
         wy = py + rho * math.sin(pyaw + th)
         if not (0.0 <= wx <= H.FIELD[0] and 0.0 <= wy <= H.FIELD[1]):
             continue
         cx, cy = mx(wy), my(wx) + MAP_TOP
-        d.ellipse([cx - 1.8, cy - 1.8, cx + 1.8, cy + 1.8], fill=(40, 150, 100))
+        if rho < 0.15:
+            d.ellipse([cx - 2.6, cy - 2.6, cx + 2.6, cy + 2.6], fill=(205, 70, 55))
+        else:
+            d.ellipse([cx - 1.8, cy - 1.8, cx + 1.8, cy + 1.8], fill=(40, 150, 100))
 
     c, sn = math.cos(pyaw), math.sin(pyaw)
     # The body is the CAD base plate (200 x 138 mm), not the collision footprint: the
@@ -596,7 +641,8 @@ def real_loop(host, port):
             )
             t_now = STATUS['t']
             scan_now = list(STATUS['scan'])
-        pose = (odom.get('x', 0.0), odom.get('y', 0.0), odom.get('yaw', 0.0))
+        pose = (odom.get('x', 0.0) + ORIGIN[0], odom.get('y', 0.0) + ORIGIN[1],
+                odom.get('yaw', 0.0) + ORIGIN[2])
         if pose[0] or pose[1] or pose[2]:
             # a restart puts /odom back on the start pose: that jump is not motion, so
             # drop the old run instead of drawing a 3 m spike across the field.
@@ -1493,7 +1539,15 @@ def main():
     ap.add_argument('--real', metavar='HOST[:PORT]', default=None,
                     help='show the real robot instead of the sim: HOST[:PORT] of real_feed.py')
     ap.add_argument('--pi-host', default=None, help='Pi address when --real has no host')
+    ap.add_argument('--origin', metavar='X,Y[,YAW]', default=None,
+                    help='field pose of the odom origin; /odom restarts at zero on every bringup')
     args = ap.parse_args()
+
+    if args.origin:
+        _v = [float(s) for s in args.origin.split(',')]
+        while len(_v) < 3:
+            _v.append(0.0)
+        globals()['ORIGIN'] = (_v[0], _v[1], _v[2])
 
     if args.real:
         host, _, port = args.real.partition(':')

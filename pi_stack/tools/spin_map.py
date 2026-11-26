@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """Turn one full circle, merge every scan into the frame the robot started in,
 and dump the result so it can be plotted and matched against the field.
 
@@ -72,11 +72,19 @@ def main():
     ap.add_argument('--wz', type=float, default=0.35)
     ap.add_argument('--out', default='/tmp/spin.csv')
     ap.add_argument('--turns', type=float, default=1.0)
+    ap.add_argument('--offset-x', type=float, default=0.130,
+                    help='sensor x in the body frame (metres)')
+    ap.add_argument('--offset-y', type=float, default=-0.040,
+                    help='sensor y in the body frame (metres)')
+    ap.add_argument('--offset-yaw', type=float, default=96.0,
+                    help='sensor yaw in the body frame (degrees)')
+    ap.add_argument('--yaw-scale', type=float, default=1.0,
+                    help='correct the odometry yaw before merging')
     args = ap.parse_args()
 
     rclpy.init()
     node = Spin()
-    for _ in range(40):
+    for _ in range(200):
         rclpy.spin_once(node, timeout_sec=0.1)
         if node.frames:
             break
@@ -108,14 +116,20 @@ def main():
     print('spin_map: done, %.0f deg, %d frames' % (math.degrees(turned), node.frames), flush=True)
 
     rows = []
+    psi = math.radians(args.offset_yaw)
+    ox, oy = args.offset_x, args.offset_y
     for (px, py, pyaw, a, r) in node.pts:
         # plant frame = the chassis frame at the start of the turn
         wx = px * math.cos(t0) + py * math.sin(t0)
         wy = -px * math.sin(t0) + py * math.cos(t0)
-        d = wrap(pyaw - t0)
-        ang = a + d
-        X = wx + r * np.cos(ang)
-        Y = wy + r * np.sin(ang)
+        d = wrap(pyaw - t0) * args.yaw_scale
+        # the sensor sits off the rotation axis, so its own position has to be
+        # carried round with the body or every object is smeared by 2*|offset|
+        sx = ox * math.cos(d) - oy * math.sin(d)
+        sy = ox * math.sin(d) + oy * math.cos(d)
+        ang = a + psi + d
+        X = wx + sx + r * np.cos(ang)
+        Y = wy + sy + r * np.sin(ang)
         rows.append(np.stack([X, Y], axis=1))
     pts = np.concatenate(rows)
     with io.open(args.out, 'w', encoding='utf-8', newline='\n') as fh:

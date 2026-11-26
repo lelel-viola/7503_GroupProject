@@ -36,8 +36,13 @@ import itertools
 import math
 
 import rclpy
+try:
+    from game_manager.scan_yaw import ScanYaw
+except ImportError:            # running straight from the source tree
+    from scan_yaw import ScanYaw
 from action_msgs.msg import GoalStatus
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
+from sensor_msgs.msg import LaserScan
 from rclpy.action import ActionClient
 from rclpy.clock import ClockType
 from rclpy.duration import Duration
@@ -106,6 +111,13 @@ class GameManager(Node):
         # corners).  Any retry would desynchronise the two, so it is bench-only.
         self.declare_parameter('route_script', '')
         self.declare_parameter('rack_scan_timeout', 15.0)
+        self.declare_parameter('end_sweep_after', 14.0)
+        self.declare_parameter('pose_reanchor', True)
+        # A QR re-anchor may only eat *map drift*, never a mis-placed rack.  On
+        # 2026-11-25 rack A sat 0.21 m off its blueprint spot; folding that into the
+        # pose dragged the whole map, and with it the destination slots (which are
+        # blueprint coordinates), so the rack was dropped at the edge of the zone.
+        self.declare_parameter('reanchor_max', 0.080)
         self.declare_parameter('end_scan_timeout', 20.0)
         self.declare_parameter('lift_time', 1.5)
         # /lift_cmd is fire-and-forget; lift_bridge echoes the word on /lift_state.
@@ -144,6 +156,16 @@ class GameManager(Node):
             self.declare_parameter(f'rack_{key}_x', 0.8)
             self.declare_parameter(f'rack_{key}_y', 1.6)
             self.declare_parameter(f'rack_{key}_yaw', 0.0)
+            # Optional staging pose for racks that share a corridor narrower than
+            # the chassis (A sits 1.4 cm from rack D's near legs).  When via_x is
+            # non-zero the robot drives there first and only then slides into the
+            # pad, instead of dragging its tail through D on the way in.
+            self.declare_parameter(f'rack_{key}_via_x', 0.0)
+            # Rack D needs two hops: the START plate stands between it
+            # and everything north of it, so one corner is not enough.
+            self.declare_parameter(f'rack_{key}_via2_x', 0.0)
+            self.declare_parameter(f'rack_{key}_via_y', 0.0)
+            self.declare_parameter(f'rack_{key}_via_yaw', 0.0)
 
         # Optional per-delivery drop points inside the destination zone,
         # "x,y,yaw;x,y,yaw;...".  Each delivery uses the next one, so the
@@ -166,6 +188,10 @@ class GameManager(Node):
         self.declare_parameter('start_qr_y', 1.36)
         self.declare_parameter('end_qr_x', 0.76)
         self.declare_parameter('end_qr_y', 1.66)
+        # WAIT_RACK_QR slides the chassis +-rack_scan_strafe across the approach
+        # pose.  Next to rack D that swing stopped 3 mm from the START post, so
+        # the strafe target is clamped to keep the body box this far off a post.
+        self.declare_parameter('post_clearance', 0.030)
         # Rear docking: both faces of a rack carry the same QR plate.  If the front
         # face is not readable the robot slides to a pre-computed pad BEHIND the rack,
         # spins 180 deg there (the only rotation in the mission) and docks backwards.
@@ -190,6 +216,12 @@ class GameManager(Node):
         self.declare_parameter('hold_k', 2.5)
         self.declare_parameter('spin_tol', 0.05)
         self.declare_parameter('dock_timeout', 25.0)
+        # rack docking stands still, hunts the plate by turning, servos, then
+        # pushes ~0.55 m; 25 s was not enough and killed every push halfway
+        self.declare_parameter('rack_dock_timeout', 48.0)
+        # Field builds with no working camera: map->odom is already pinned on
+        # the START pad at drive_yaw, so the plate sweep has nothing to add.
+        self.declare_parameter('assume_at_start', False)
         self.declare_parameter('servo_acquire_timeout', 2.5)
         # Blind-band escape: camera at 0.132 m looking level, plate at ~0.232 m, so the
         # plate leaves the top of the frame from closer than ~0.27 m.  Back off once.
@@ -232,6 +264,16 @@ class GameManager(Node):
         # Rotation-free search: a mecanum base slides +-`rack_scan_strafe` m across the
         # approach pose instead of panning the camera.  At 0.5 m the plate moves 18 deg.
         self.declare_parameter('rack_scan_strafe', 0.16)
+        # Stand still at the rack.  The plate is a 38.6 mm square and the camera's
+        # half field of view is 31 deg, so any sway throws it out of frame -- and
+        # every strafe moved the body into the gap between the rack legs.  So:
+        # stand, turn a little, stand again.  No strafe, no reverse, no rear pad.
+        self.declare_parameter('rack_hold', 2.5)          # seconds of silence on arrival
+        self.declare_parameter('rack_turn_step', 15.0)    # degrees per search step
+        self.declare_parameter('rack_turn_amp', 32.0)     # degrees each way
+        self.declare_parameter('rack_turn_rate', 0.16)    # rad/s, slow on purpose
+        self.declare_parameter('rack_turn_settle', 0.9)   # seconds held still per step
+        self.declare_parameter('rack_qr_far', 1.00)       # metres a plate may be and count
         self.declare_parameter('rack_scan_sweep_delay', 1.0)
         self.declare_parameter('rack_scan_sweep_period', 1.5)
         for letter in RACK_LETTERS:
@@ -276,7 +318,8 @@ class GameManager(Node):
         # heading all the way to the slot (reversing in) saves a 180 deg spin per
         # rack; None means "drop the usual way round" (nose towards -x).
         self._drop_yaw = None
-        # 背面站位若停得太近，牌会从画面上沿跑掉：退一次、重新对齐后接着等。
+        # Parking too close on the rear face pushes the plate past the top of the
+        # frame: back off once, re-align, then keep waiting.
         self._rear_backoff_done = False
         self._rear_backoff_until = None
         self._spin_w = self._param('spin_w')
@@ -307,6 +350,7 @@ class GameManager(Node):
         self._lift_offset = self._param('lift_offset')
         self._stage_distance = self._param('stage_distance')
         self._dock_timeout = self._param('dock_timeout')
+        self._assume_at_start = bool(self._param('assume_at_start'))
         self._servo_acquire_timeout = self._param('servo_acquire_timeout')
         self._backoff_speed = self._param('dock_backoff_speed')
         self._backoff_time = self._param('dock_backoff_time')
@@ -359,6 +403,17 @@ class GameManager(Node):
             String, '/qr_detection', self._on_qr_detection, 10)
         self._detections = {}     # text -> latest detection dict
         self._geometry_seen = False   # has qr_scanner ever published /qr_detection?
+        # Turning on the spot is the one place the wheels lie. On the padded
+        # floor the rollers slip and the encoders report a turn the body never
+        # made (measured: 58 deg reported for 61 deg of real turn in one run,
+        # 84 deg for 68 deg in the next), so the search spin is counted with
+        # the scan instead: geometry cannot slip.
+        self._spin_yaw = ScanYaw()
+        self._spin_want = None
+        self._end_swept = False
+        self._spin_yaw_t = None
+        self.create_subscription(
+            LaserScan, '/scan', self._on_scan_yaw, 10)
         self._tf_buffer = None
         # The buffer is needed in dry run too: with --bench the base is faked by
         # fake_base (odom -> base_link) plus a static map -> odom, so the pose is
@@ -391,6 +446,8 @@ class GameManager(Node):
         self._dest_attempts = 0
         self._rack_attempts = 0
         self._rack_backed_off = False
+        self._rack_via_pending = False
+        self._rack_via2_pending = False
         self._rack_qr_cache = {}  # letter -> (payload, clock ns)
         self._dock = None         # active docking motion (dict) or None
         self._delivery_counts = True
@@ -434,6 +491,22 @@ class GameManager(Node):
         self._mailbox.append(msg.data.strip())
         if len(self._mailbox) > 20:
             del self._mailbox[:-20]
+
+    def _on_scan_yaw(self, msg):
+        """Feed the scan to the spin tracker.
+
+        Kept separate from every other use of /scan: this node does not
+        navigate with the lidar, it only counts how far the body really
+        turned while searching for a plate.
+        """
+        try:
+            guess = 0.0
+            if self._spin_yaw.frames:
+                guess = self._spin_yaw.last_step
+            self._spin_yaw.feed(msg, guess=guess)
+            self._spin_yaw_t = self.get_clock().now()
+        except Exception as exc:                       # never kill the mission
+            self.get_logger().warn(f'spin tracker failed: {exc}')
 
     def _on_qr_detection(self, msg):
         try:
@@ -584,11 +657,26 @@ class GameManager(Node):
             # pose entirely, the pad is usually much closer to the drop zone.
             return
         self._set_state(DRIVE_TO_RACK)
-        self._drive_to(
-            self._param(f'rack_{key}_x'),
-            self._param(f'rack_{key}_y'),
-            self._param(f'rack_{key}_yaw'),
-        )
+        via_x = self._param(f'rack_{key}_via_x')
+        self._rack_via_pending = via_x != 0.0
+        self._rack_via2_pending = self._param(f'rack_{key}_via2_x') != 0.0
+        if self._rack_via_pending:
+            # Rack A shares its corridor with D: reach the staging pose north of
+            # the aisle first, then slide in sideways.  Straight from START the
+            # 18.9 cm body drags through D's near legs (measured 4-7 mm).
+            self.get_logger().info(
+                f'staging at ({via_x:.2f}, {self._param(f"rack_{key}_via_y"):.2f}) '
+                f'before rack {self._current_rack}')
+            self._drive_to(
+                via_x,
+                self._param(f'rack_{key}_via_y'),
+                self._param(f'rack_{key}_via_yaw'))
+        else:
+            self._drive_to(
+                self._param(f'rack_{key}_x'),
+                self._param(f'rack_{key}_y'),
+                self._param(f'rack_{key}_yaw'),
+            )
 
     def _lift_up(self):
         self._dock = None
@@ -954,6 +1042,31 @@ class GameManager(Node):
 
     def _on_arrival(self):
         if self._state == DRIVE_TO_RACK:
+            if getattr(self, '_rack_via_pending', False):
+                key = self._current_rack.lower()
+                pose = self._get_pose()
+                if pose is not None:
+                    self.get_logger().info(
+                        f'staged at ({pose.x:+.3f}, {pose.y:+.3f}); sliding into '
+                        f'the pad of rack {self._current_rack}')
+                if getattr(self, '_rack_via2_pending', False):
+                    self._rack_via2_pending = False
+                    v2x = self._param(f'rack_{key}_via2_x')
+                    self.get_logger().info(
+                        f'second stage at ({v2x:.2f}, '
+                        f'{self._param(f"rack_{key}_via2_y"):.2f}) before rack '
+                        f'{self._current_rack}')
+                    self._drive_to(
+                        v2x,
+                        self._param(f'rack_{key}_via2_y'),
+                        self._param(f'rack_{key}_via2_yaw'))
+                    return
+                self._rack_via_pending = False
+                self._drive_to(
+                    self._param(f'rack_{key}_x'),
+                    self._param(f'rack_{key}_y'),
+                    self._param(f'rack_{key}_yaw'))
+                return
             self._set_state(WAIT_RACK_QR)
             self._search_dock_tried = False
             pose = self._get_pose()
@@ -984,6 +1097,11 @@ class GameManager(Node):
                 self._deadline = self._now_plus(self._rack_scan_timeout)
             else:
                 self._rear_spin_done = True
+                pose = self._get_pose()
+                self._spin_yaw.reset()
+                self._spin_want = (None if (pose is None or
+                                            self._spin_target is None)
+                                   else abs(wrap(self._spin_target - pose.yaw)))
                 self._set_state(SPIN_REAR)
         elif self._state == DRIVE_TO_DEST:
             if self._use_docking:
@@ -995,6 +1113,7 @@ class GameManager(Node):
 
     def _on_arrival_failed(self):
         if self._state == DRIVE_TO_RACK:
+            self._rack_via_pending = False
             self._rack_attempts += 1
             if self._rack_attempts <= self._nav_retries:
                 # An action-server timeout on a loaded Pi must not cost a whole
@@ -1071,6 +1190,14 @@ class GameManager(Node):
             pose = self._get_pose()
             if pose is None:
                 return
+            if self._assume_at_start:
+                # No camera: trust the map->odom pin and start the mission
+                # instead of sweeping for a START plate that never appears.
+                self.get_logger().info(
+                    'assume_at_start: skipping the START plate sweep')
+                self._cmd(0.0, 0.0)
+                self._begin_mission()
+                return
             if self._start_seen:
                 # Swing back to the driving heading before the first leg: starting
                 # a leg at an angle is what made the chassis sweep into rack legs.
@@ -1141,6 +1268,18 @@ class GameManager(Node):
             if pose is None or self._spin_target is None:
                 return
             err = wrap(self._spin_target - pose.yaw)
+            # the encoders slip while spinning; if the scan already
+            # counted the wanted turn, stop here rather than overshoot
+            fresh = (self._spin_yaw_t is not None and
+                     (self.get_clock().now() - self._spin_yaw_t).nanoseconds < 1.0e9)
+            if (self._spin_yaw.ok and fresh and self._spin_want is not None
+                    and self._spin_yaw.angle >= self._spin_want):
+                if abs(err) >= self._spin_tol:
+                    self.get_logger().info(
+                        f'lidar counted {math.degrees(self._spin_yaw.angle):.0f} deg turned against a wanted '
+                        f'{math.degrees(self._spin_want):.0f} deg; stopping although the encoders say '
+                        f'{math.degrees(abs(err)):.0f} deg short')
+                err = 0.0
             if abs(err) < self._spin_tol:
                 self._cmd(0.0, 0.0)
                 if self._rear_leg2 is not None:
@@ -1208,7 +1347,17 @@ class GameManager(Node):
                 self._finish('lift not acknowledged')
         elif self._state == WAIT_END_QR:
             if now >= self._deadline:
+                sweep = self._param('end_sweep_after')
+                if sweep > 0.0 and not self._end_swept:
+                    self._end_swept = True
+                    self._deadline = self._now_plus(sweep)
+                    self.get_logger().warn(
+                        f'no END QR at the last slot yet; sweeping for {sweep:.0f} s '
+                        'to bring it into view')
+                    return
                 self._finish('END QR not seen in time')
+            elif self._end_swept:
+                self._cmd(0.0, self._scan_w, 0.0)
 
 
     # -------------------------------------------------------------- docking
@@ -1225,6 +1374,20 @@ class GameManager(Node):
 
     def _qr_fast(self, on):
         self._qr_fast_pub.publish(Bool(data=bool(on)))
+
+    def _get_odom_xy(self):
+        """Robot position in the odom frame, or None.
+
+        The odom frame is fed by the wheels alone: it keeps moving while the
+        robot is docking, when map->base_link is deliberately frozen.
+        """
+        if self._tf_buffer is None:
+            return None
+        try:
+            tf = self._tf_buffer.lookup_transform('odom', 'base_link', Time())
+        except Exception:  # noqa: BLE001 - extrapolation etc.
+            return None
+        return (tf.transform.translation.x, tf.transform.translation.y)
 
     def _get_pose(self, stamp=None):
         """Robot pose in the map frame (None until TF is available)."""
@@ -1341,8 +1504,18 @@ class GameManager(Node):
         return tuple(pad)
 
     def _go_round_back(self):
-        """Front face unreadable: drive to the pad behind the rack, spin there."""
-        letter = self._current_rack
+        """Front face unreadable: drive to the pad behind the rack, spin there.
+
+        DISABLED 2026-11-26.  Every path that used to call this -- the front-read
+        failure at the rack, the WAIT_RACK_QR deadline, the per-rack prefer_back
+        flag, the resume-after-skip case (lines 646, 1056, 1126, 1238) -- now gets
+        False and skips the rack instead.  Getting round the back needs a 180 deg
+        turn in the 0.10-0.18 m gap between two racks: on 2026-11-26 04:03 that
+        turn is what lost rack A, and a skipped rack costs one delivery while a
+        clipped leg costs the mission.  The front plate is the only one we read.
+        """
+        return False
+
         pad = self._rear_pose(letter)
         if pad is None:
             return False
@@ -1380,11 +1553,19 @@ class GameManager(Node):
         self._set_state(DOCK_RACK)
         if not self._begin_dock('rack'):
             return
+        # A rack dock is not a 25 s manoeuvre any more: it stands still for
+        # rack_hold, then hunts the plate by turning in place through five
+        # offsets (up to ~20 s), then servos, then pushes 0.55 m.  With the
+        # shared 25 s budget the push was killed 7.5 s in, every time
+        # (2026-11-26 06:10: dock started 62.88, failed 87.92 = 25.04 s).
+        self._deadline = self._now_plus(float(self._param('rack_dock_timeout')))
         key = letter.lower()
         self._dock.update({
             'phase': 'servo', 'letter': letter, 'plates': [], 'last_det_ns': 0,
             'seen': False, 'last_seen': self._secs(),
             'backoff_until': None, 'backoff_done': False,
+            'hold_until': self._secs() + float(self._param('rack_hold')),
+            'turn_from': None, 'turn_offsets': [], 'turn_i': 0, 'turn_settle': None,
             'centre': (self._param(f'rack_{key}_cx'),
                        self._param(f'rack_{key}_cy')),
             'heading': wrap(self._face_yaw + math.pi),
@@ -1416,6 +1597,26 @@ class GameManager(Node):
                            's_goal': out * self._stage_distance,
                            'speed': self._v_exit})
 
+    def _turn_offsets(self):
+        """Yaw offsets for the rack search, in radians, in visit order.
+
+        Each step is small (rack_turn_step) and the swing is bounded by
+        rack_turn_amp, because a rack stands 0.10-0.18 m from its neighbours and
+        the nose has to stay inside the lane.  The plan ends back on the original
+        heading so a failed search never leaves the chassis crooked.
+        """
+        step = math.radians(abs(float(self._param('rack_turn_step'))))
+        amp = math.radians(abs(float(self._param('rack_turn_amp'))))
+        if step < 1e-3 or amp < step:
+            return []
+        out, k = [], 1
+        while k * step <= amp + 1e-6:
+            out.append(+k * step)
+            out.append(-k * step)
+            k += 1
+        out.append(0.0)
+        return out
+
     def _dock_finished(self, ok):
         """A docking motion ended (or timed out): move the mission on."""
         self._cmd(0.0, 0.0)
@@ -1424,35 +1625,43 @@ class GameManager(Node):
         self._dock = None
         if state == DOCK_RACK:
             if ok:
-                if dock is not None and dock.get('source') == 'QR':
+                if (dock is not None and dock.get('source') == 'QR'
+                        and self._param('pose_reanchor')):
                     key = (self._current_rack or '').lower()
                     cx = self._param(f'rack_{key}_cx')
                     cy = self._param(f'rack_{key}_cy')
                     if cx or cy:
                         # The servoing put the chassis on the rack centre, so the
                         # difference between where the QR says it is and where the
-                        # geometry says it must be is pure map drift.  Fold it into
-                        # the pose now, or the next rack inherits it: racks A and B
-                        # docked, C and D were missed by 0.2-0.3 m on every run.
-                        dx = max(-0.35, min(0.35, cx - dock['centre'][0]))
-                        dy = max(-0.35, min(0.35, cy - dock['centre'][1]))
-                        self._pose_fix[0] += dx
-                        self._pose_fix[1] += dy
-                        self.get_logger().info(
-                            f'pose re-anchored on rack {self._current_rack}: '
-                            f'({dx:+.3f}, {dy:+.3f}) m, running fix '
-                            f'({self._pose_fix[0]:+.3f}, {self._pose_fix[1]:+.3f})')
+                        # geometry says it must be is *either* map drift *or* a rack
+                        # that was left off its mark.  Only the first is ours to fix:
+                        # the destination slots are blueprint coordinates, so a large
+                        # correction here moves the drop zone along with the rack.
+                        dx = cx - dock['centre'][0]
+                        dy = cy - dock['centre'][1]
+                        limit = float(self._param('reanchor_max'))
+                        if math.hypot(dx, dy) <= limit:
+                            self._pose_fix[0] += dx
+                            self._pose_fix[1] += dy
+                            self.get_logger().info(
+                                f'pose re-anchored on rack {self._current_rack}: '
+                                f'({dx:+.3f}, {dy:+.3f}) m, running fix '
+                                f'({self._pose_fix[0]:+.3f}, {self._pose_fix[1]:+.3f})')
+                        else:
+                            self.get_logger().warn(
+                                f'rack {self._current_rack} is {math.hypot(dx, dy):.3f} m '
+                                f'off its blueprint spot; not re-anchoring (that would '
+                                f'drag the destination slots with it)')
                 self._lift_up()
             else:
                 self._qr_fast(False)
-                if (self._current_rack not in self._rear_tried
-                        and self._go_round_back()):
-                    self.get_logger().warn(
-                        f'docking with rack {self._current_rack} failed; '
-                        f'trying its far side before giving up')
-                    return
+                # Front plate only.  If it cannot be read, count it and skip the
+                # rack -- never go round the back: that needs a 180 deg turn in the
+                # 0.10-0.18 m gap between two rack legs, which is how rack A was
+                # lost at 04:03 on 2026-11-26.  One skipped delivery beats a crash.
                 self.get_logger().warn(
-                    f'docking with rack {self._current_rack} failed; skipping it')
+                    f'docking with rack {self._current_rack} failed on its front '
+                    f'face; skipping it (this run never drives round the back)')
                 self._next_rack()
         elif state == DOCK_SLOT:
             if not ok:
@@ -1492,8 +1701,15 @@ class GameManager(Node):
                     dy_end = self._param('destination_y')
                     tx, ty = dx_end + self._end_standoff, dy_end
                     want_yaw = heading
-                if abs(pose.y - ty) > 0.05:
-                    target = (pose.x, ty)
+                # Three phases, not two.  Lining up in y and then closing in on x
+                # drives straight through the END post: it stands on the destination
+                # edge (y 0.30..0.42) and the last drop slot is west of it, so the
+                # x-run at y = ty crossed it by 5.8 cm (measured in the replay).
+                # Drop to a lane above the post, run east along it, then step down.
+                lane_y = ty + 0.26
+                if pose.x < tx - 0.06:
+                    # still west of the pad: climb to the lane, then run east along it
+                    target = (pose.x, lane_y) if pose.y < lane_y - 0.06 else (tx, lane_y)
                 else:
                     target = (tx, ty)
                 vx, vy, done = strafe_cmd(pose, target, pose.yaw, v_max=0.10)
@@ -1519,7 +1735,8 @@ class GameManager(Node):
                 and not self._rear_backoff_done):
             waited = self._secs() - self._state_t0 - self._sweep_delay
             if self._rear_backoff_until is None and waited > 1.0:
-                # 停得太近时牌在上沿之外，横向扫也没用；先退 0.11 m 再等。
+                # Too close puts the plate above the frame and a sweep will not
+                # help: back off 0.11 m first, then wait.
                 self._rear_backoff_until = self._secs() + float(
                 self._param('rear_backoff_time'))
                 self.get_logger().info(
@@ -1533,21 +1750,11 @@ class GameManager(Node):
                 if pose is not None:
                     self._wait_pose = (pose.x, pose.y)
                 self._cmd(0.0, 0.0)
-        if (self._state == WAIT_RACK_QR and self._use_docking
-                and self._sweep_w == 0.0 and self._wait_pose is not None):
-            # slide across the approach pose instead of turning: the plate walks through
-            # the (fixed) camera cone, and the chassis heading never changes.
-            waited = self._secs() - self._state_t0 - self._sweep_delay
-            if waited > 0.0:
-                pose = self._get_pose()
-                if pose is not None:
-                    off = self._scan_strafe * math.sin(
-                        2 * math.pi * waited / (2 * self._sweep_period))
-                    target = (self._wait_pose[0], self._wait_pose[1] + off)
-                    vx, vy, done = strafe_cmd(
-                        pose, target, pose.yaw, v_max=0.08)
-                    if not done:
-                        self._cmd(vx, 0.0, vy)
+        if self._state == WAIT_RACK_QR and self._use_docking:
+            # Stand still in front of the rack: no strafe (the old rack_scan_strafe
+            # pushed the body into the leg gap) and no head swinging.  Let
+            # rack_scan_timeout run out, then DOCK_RACK turns in place to search.
+            self._cmd(0.0, 0.0)
             return
         if (self._state == WAIT_RACK_QR and self._use_nav2 and self._use_docking
                 and self._sweep_w != 0.0):
@@ -1561,6 +1768,14 @@ class GameManager(Node):
         if dock is None or self._state not in (DOCK_RACK, DOCK_SLOT, EXIT_SLOT):
             return
         if self.get_clock().now() >= self._deadline:
+            # say WHICH clock ran out: a silent skip looked like a geometry
+            # failure for three runs in a row
+            self.get_logger().warn(
+                'docking with rack %s ran out of time (phase %s)'
+                % (dock.get('letter', '?'), dock.get('phase', '?'))
+                if dock.get('kind') == 'rack'
+                else 'slot docking ran out of time (phase %s)'
+                % dock.get('phase', '?'))
             self._dock_finished(ok=False)
             return
         pose = self._get_pose()
@@ -1590,16 +1805,42 @@ class GameManager(Node):
         now = self._secs()
 
         if dock['phase'] == 'enter':
-            # Body-frame move to the target point: works whether the chassis faces the
-            # rack (front dock) or was spun round on the rear pad (yaw 0).
-            v, vy, done = strafe_cmd(pose, self._dock_target(dock), pose.yaw,
-                                     v_max=self._v_line)
-            if done:
+            # Push the hook under the rack by a MEASURED distance, not towards a map
+            # point.  The QR just told us exactly how far the plate is, so the rest
+            # is pure geometry; a map point instead carries the 0.2 m map drift
+            # straight into the lift (2026-11-25: the hook ended up past the rack
+            # and the lift missed, on A and on B).
+            want = dock.get('enter_dist')
+            if want is None:
+                want = (self._stop_range + self._plate_to_center
+                        + self._camera_forward - self._lift_offset)
+                want = max(0.0, min(0.90, want))
+                dock['enter_dist'] = want
+                odom_xy = self._get_odom_xy()
+                dock['enter_odom'] = odom_xy is not None
+                dock['enter_from'] = odom_xy or (pose.x, pose.y)
+                dock['enter_yaw'] = pose.yaw
                 self.get_logger().info(
-                    f'under rack {dock["letter"]} (centre from {dock["source"]})')
+                    f'under-rack push for rack {dock["letter"]}: {want:.3f} m '
+                    f'(stop_range {self._stop_range:.3f} + plate '
+                    f'{self._plate_to_center:.3f} + camera '
+                    f'{self._camera_forward:.3f} - lift {self._lift_offset:.3f})')
+            cur = self._get_odom_xy() if dock.get('enter_odom') else None
+            fx, fy = cur or dock['enter_from']
+            moved = math.hypot(fx - dock['enter_from'][0],
+                               fy - dock['enter_from'][1])
+            left_to_go = want - moved
+            if left_to_go <= 0.015:
+                self.get_logger().info(
+                    f'under rack {dock["letter"]}: pushed {moved:.3f} m of '
+                    f'{want:.3f} m (centre from {dock["source"]})')
                 self._dock_finished(ok=True)
-            else:
-                self._cmd(v, 0.0, vy)
+                return
+            v = min(self._v_line, max(0.045, 0.7 * left_to_go))
+            # hold the entry heading: a little lateral trim keeps the hook centred
+            err = wrap(pose.yaw - dock.get('enter_yaw', pose.yaw))
+            vy = max(-0.030, min(0.030, -0.5 * err))
+            self._cmd(v, 0.0, vy)
             return
 
         # ---- servo phase: keep the QR plate centred until it is stop_range ahead
@@ -1609,13 +1850,21 @@ class GameManager(Node):
             dock['seen'] = True
             dock['last_seen'] = now
             det_pose = self._get_pose((det.get('sec', 0), det.get('nanosec', 0))) or pose
-            if det['fwd'] < 0.8:
+            if det['fwd'] < float(self._param('rack_qr_far')):
                 dock['plates'].append(plate_in_map(
                     det_pose, self._camera_forward, det['fwd'], det['left']))
                 del dock['plates'][:-8]
 
         plates = dock['plates']
+        if (len(plates) < 3 and dock.get('hold_until') is not None
+                and now < dock['hold_until']):
+            # Hold still on arrival: a moving body smears the code across the
+            # sensor, and the decoder wants one quiet frame.  det keeps filling
+            # plates meanwhile, so three of them take over straight after the hold.
+            self._cmd(0.0, 0.0)
+            return
         if len(plates) >= 3:
+            dock['hold_until'] = None
             # Control on the median plate position seen from the CURRENT pose:
             # no latency, and it keeps working when the plate leaves the image.
             xs = sorted(p[0] for p in plates)
@@ -1649,67 +1898,43 @@ class GameManager(Node):
                 self._cmd(v, 0.0, vy)
             return
 
-        # not enough QR geometry yet
+        # not enough QR geometry yet.  Nothing below moves the chassis sideways,
+        # backwards, or round to the far side of the rack: the front plate is the
+        # only one this mission reads.  Stand still first (the hold above), then
+        # swing the nose in small steps, holding still long enough between steps
+        # for the decoder to see a quiet frame.
+        if dock['seen'] and (now - dock['last_seen']) < 1.5:
+            self._cmd(0.0, 0.0)      # a live sighting beats the search
+            return
         waited = now - (dock['last_seen'] if dock['seen'] else dock['t0'])
-        if self._geometry_seen:
-            # Creep first, turn later.  The plate is 38.6 mm across and decodes only
-            # between about 0.30 m and 0.56 m, so a chassis that dead reckoning left
-            # 0.67 m away (rack A, 2026-11-25) or 0.20 m away (rack B) cannot be read
-            # however long it turns on the spot -- the error is distance, not angle.
-            # Back off 0.15 m (in case we overshot), then six 8.5 cm steps forward:
-            # a detection hands control straight back to the servo above.
-            steps = dock.get('search')
-            if steps is None:
-                steps = [(-0.15, 1.0)] + [(0.085, 1.0)] * 6
-                dock['search'] = steps
-                dock['search_i'] = 0
-                dock['search_until'] = None
-                dock['search_settle'] = None
-                self.get_logger().info(
-                    f'rack {dock["letter"]}: plate not in frame, creeping '
-                    f'{sum(s * t for s, t in steps):+.2f} m along x')
-            if dock['search_i'] < len(steps):
-                speed, secs = steps[dock['search_i']]
-                if dock['search_until'] is None:
-                    dock['search_until'] = now + secs
-                    dock['search_settle'] = None
-                if now < dock['search_until']:
-                    self._cmd(speed, 0.0)
-                elif dock['search_settle'] is None:
-                    dock['search_settle'] = now + 0.90
-                    self._cmd(0.0, 0.0)
-                elif now < dock['search_settle']:
+        rate = abs(float(self._param('rack_turn_rate')))
+        settle = float(self._param('rack_turn_settle'))
+        if dock.get('turn_from') is None:
+            dock['turn_from'] = pose.yaw
+            dock['turn_offsets'] = self._turn_offsets()
+            dock['turn_i'] = 0
+            dock['turn_settle'] = None
+            plan = ', '.join('%+.0f' % math.degrees(o) for o in dock['turn_offsets'])
+            self.get_logger().info(
+                f'rack {dock["letter"]}: no plate in frame after standing still; '
+                f'turning in place slowly through [{plan}] deg')
+        offsets = dock.get('turn_offsets') or []
+        if dock['turn_i'] < len(offsets):
+            target = wrap(dock['turn_from'] + offsets[dock['turn_i']])
+            err = wrap(target - pose.yaw)
+            if dock['turn_settle'] is not None:
+                if now < dock['turn_settle']:
                     self._cmd(0.0, 0.0)
                 else:
-                    dock['search_i'] += 1
-                    dock['search_until'] = None
-                    self._cmd(0.0, 0.0)
+                    dock['turn_i'] += 1
+                    dock['turn_settle'] = None
                 return
-            # Creeping did not find it either: the plate may be outside the 62 deg
-            # camera cone even though the chassis stands on the right spot (0.25 m of
-            # dead reckoning error slides it out of the picture).  A full turn cannot
-            # hit anything, so it is the safe last resort.
-            if not dock.get('spin_done'):
-                if dock.get('spin_from') is None:
-                    dock['spin_from'] = pose.yaw
-                    dock['spin_last'] = pose.yaw
-                    dock['spin_travelled'] = 0.0
-                    self.get_logger().info(
-                        f'rack {dock["letter"]}: still not in frame after creeping, '
-                        f'turning on the spot to look for it')
-                step = abs(wrap(pose.yaw - dock['spin_last']))
-                dock['spin_last'] = pose.yaw
-                dock['spin_travelled'] += step
-                if dock['spin_travelled'] >= 2.0 * math.pi:
-                    dock['spin_done'] = True
-                    dock['spin_travelled'] = 0.0
-                    self._cmd(0.0, 0.0)
-                    self.get_logger().info(
-                        f'rack {dock["letter"]}: nothing during a full turn '
-                        f'either; giving up on this rack')
-                else:
-                    self._cmd(0.0, 0.45, 0.0)
-                    return
+            if abs(err) < 0.03:
+                self._cmd(0.0, 0.0)
+                dock['turn_settle'] = now + settle
+            else:
+                self._cmd(0.0, math.copysign(min(rate, 2.0 * abs(err)), err))
+            return
         self._cmd(0.0, 0.0)
         if waited > self._servo_acquire_timeout:
             if self._geometry_seen:
@@ -1957,6 +2182,27 @@ class GameManager(Node):
 
     def _param(self, name):
         return float(self.get_parameter(name).value)
+
+    def _post_safe_y(self, x, y):
+        """Clamp a strafe target so the chassis box misses the START / END posts.
+
+        Only y moves: the search slides sideways without changing the heading and
+        every rack is approached along +-x, so the body box is axis aligned here.
+        Without this the swing in front of rack D came within 3 mm of the START
+        post (measured in the replay, 2026-11-25).
+        """
+        clear = self._param('post_clearance')
+        hx, hy = 0.1144, 0.0945          # chassis half length / half width
+        half = 0.06                      # both posts are 12 cm square
+        for px, py in ((self._param('start_qr_x'), self._param('start_qr_y')),
+                       (self._param('end_qr_x'), self._param('end_qr_y'))):
+            if abs(x - px) > hx + half + clear:
+                continue
+            top = py + half + hy + clear
+            bot = py - half - hy - clear
+            if bot <= y <= top:
+                y = top if (y - py) >= 0.0 else bot
+        return y
 
     def _publish_score(self):
         self._score_pub.publish(
