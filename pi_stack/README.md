@@ -9,6 +9,17 @@
 货架尺寸与朝向（140 x 350，二维码朝起点）、取货没有钻进货架、`/lift_cmd` 无人接收、固件 `odom_raw` 与 Nav2 `/odom` 对不上、
 固件没有 `cmd_vel` 超时。详见 `docs/FIX_NOTES.md`；运行方法见仓库根目录 `RUN_GUIDE.md`。
 
+## 现场运行（2026-11-26 版）
+
+雷达接管 `map->odom` 之后的跑法、参数、手算几何、症状对照与日志位置，见
+**[`docs/FIELD_RUNBOOK.md`](docs/FIELD_RUNBOOK.md)**。要点：
+
+* 跑一场：`sensors_only.sh` → `pose_daemon.sh` → `preflight.sh` → `launch_run.sh`
+  （PC 侧一键是 `pc/run_all.cmd`，含开看板与 5 秒反悔窗口）
+* `tools/lidar_pose.py` 是唯一发布 `map->odom` 的东西；`remote_field.sh` /
+  `remote_table3.sh` 仍会起静态 `map->odom`，**雷达接管后不要再用这两个**
+* 仓库里哪些目录还活着、哪些是历史、体积都花在哪：仓库根 `docs/REPO_MAP.md`
+
 ## 硬件
 
 | 项目 | 型号 | 说明 |
